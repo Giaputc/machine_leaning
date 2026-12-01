@@ -1,0 +1,37 @@
+# Datasheet – Đề tài 15, Phần D
+
+Sinh tự động ngày 2026-12-01
+
+## 1. Thời tiết (bức xạ, nhiệt độ)
+- Nguồn: Open-Meteo Historical Weather API (https://archive-api.open-meteo.com/v1/archive); dữ liệu tái phân tích, không phải đo tại chỗ.
+- Vị trí: 13.74N, 100.53E (Bangkok); múi giờ Asia/Bangkok
+- Biến: temperature_2m, shortwave_radiation, direct_normal_irradiance, diffuse_radiation, cloud_cover
+- Ngày tạo/tải lại file: 2026-12-01 (thời gian tải thực tế không được lưu trong file; dùng mtime làm mốc đối chiếu)
+- Giấy phép/ghi nguồn: Open-Meteo Historical Weather API, ghi nguồn `Open-Meteo.com`, CC BY 4.0; xem https://open-meteo.com/en/terms
+- ghi: 2017-01-01 00:00:00 → 2019-12-31 23:00:00, 26280 giờ, thiếu 0.00%, TB 204.2, max 1028.0
+- temp: 2017-01-01 00:00:00 → 2019-12-31 23:00:00, 26280 giờ, thiếu 0.00%, TB 28.0, max 38.8
+- Độ dài: 3.00 năm (yêu cầu ≥ 2 năm)
+
+## 2. Phụ tải
+- Nguồn: CU-BEMS, Pipattanasomporn, Chitalia, Songsiri (2020), Scientific Data 7:241, doi:10.1038/s41597-020-00582-3; Chulalongkorn University, Bangkok. CC BY 4.0.
+- Gốc: công suất (kW) từng nhóm tải theo phút; xử lý: loại giá trị âm/vượt ngưỡng, nội suy khe ≤ 5 phút, trung bình theo giờ, cộng các nhóm tải (xem clean_cubems.py).
+- Sau xử lý: 2018-07-01 00:00:00 → 2019-12-31 23:00:00, 12669 giờ hợp lệ / 13176 (3.85% thiếu), ≈ 75.4 tuần hợp lệ (yêu cầu ≥ 8 tuần)
+- Tải TB 106.9 kW, cực đại 287.3 kW
+- Dữ liệu người: tòa nhà công cộng, không có thông tin cá nhân; nguồn công bố mở CC BY 4.0 (đã ghi nguồn ở dòng trên).
+- Hạn chế: tòa nhà ở Thái Lan (khí hậu nhiệt đới tương tự miền Nam VN) dùng làm đại diện cho tòa văn phòng; chuyển bối cảnh sang biểu giá Việt Nam.
+
+## 3. Biểu giá
+- **Giả định phân loại khách hàng**: tòa nhà được mô hình hóa như khách hàng *kinh doanh, cấp điện áp từ 22 kV trở lên*, áp biểu giá ba giá (TOU). Các mức giá dưới đây **chưa gồm VAT**; mã nguồn cũng dùng giá chưa VAT để nhất quán.
+- **01/12/2017 – 19/03/2019**: Quyết định 4495/QĐ-BCT ngày 30/11/2017 (mục 3.1): bình thường 2.254; thấp điểm 1.256; cao điểm 3.923 đ/kWh. https://thuvienphapluat.vn/van-ban/Tai-chinh-nha-nuoc/Quyet-dinh-4495-QD-BCT-2017-quy-dinh-ve-gia-ban-dien-368676.aspx
+- **20/03/2019 – 31/12/2019**: Quyết định 648/QĐ-BCT ngày 20/03/2019 (cùng nhóm khách hàng): bình thường 2.442; thấp điểm 1.361; cao điểm 4.251 đ/kWh. https://thuvienphapluat.vn/van-ban/Tai-chinh-nha-nuoc/Quyet-dinh-648-QD-BCT-2019-dieu-chinh-muc-gia-ban-le-dien-binh-quan-va-quy-dinh-gia-ban-dien-409426.aspx
+- Năm 2018 không điều chỉnh giá; dữ liệu 2018–2019 chỉ trải qua hai chế độ trên (đổi mốc 20/03/2019).
+- **Khung giờ TOU**: Điều 5 Thông tư 16/2014/TT-BCT (TT 25/2018 không sửa Điều 5 theo Văn bản hợp nhất 23/VBHN-BCT/2018): thấp điểm 22h–4h; cao điểm 9h30–11h30 và 17h–20h T2–T7; CN không có cao điểm. Giờ 9 và 11 ngày thường lấy trung bình giá bình thường/cao điểm.
+- Triển khai trong `src/config.py` (`TARIFF_REGIMES`) và `src/tariff.py` (`hourly_price`); cờ `TARIFF_VERIFIED = True`; đối chiếu văn bản ngày 2026-12-01.
+
+## 4. PV
+- Không có số liệu biến tần. Sản lượng 'thật' = mô hình vật lý, kWp = 100.0 (hoặc chuỗi PVGIS nếu dùng). Hồi quy học từ bức xạ → công suất.
+- Dự báo đầu vào cho tác tử: nhiễu log-normal nhân lên bức xạ theo ngày và giờ với `sigma = 0.15`, `seed = 0` (`scripts/build_dataset.py`); chỉ lưu `pv_hat`, không lưu `load` nhiễu.
+
+## 5. Bảng ghép theo giờ
+- 12669 giờ, 2018-07-01 00:00:00 → 2019-12-31 23:00:00; cột: load, pv, pv_hat, load_hat, price, sell
+- Cột `price` lấy theo ngày từ hai chế độ giá mục 3 (đổi từ 20/03/2019); cột `sell` bằng 0 suốt (giả định không bán điện ngược lưới).
