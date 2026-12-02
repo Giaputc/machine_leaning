@@ -6,6 +6,10 @@ __pycache__/
 .venv-streamlit/
 venv/
 
+# Streamlit secrets (không commit mật khẩu)
+.streamlit/secrets.toml
+dashboard/.streamlit/secrets.toml
+
 # Dữ liệu lớn & file trung gian
 data/raw/
 models/

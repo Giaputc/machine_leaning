@@ -50,6 +50,50 @@ các file đã có trong repo:
 - `results/*.csv`
 - `report/figures/learning_curves.png`
 
+## Tab Quản trị
+
+Dashboard có tab **Quản trị** để kiểm tra dữ liệu, kết quả, seed, môi trường chạy
+và tải xuống. Tab này yêu cầu mật khẩu, đọc từ Streamlit secrets hoặc biến môi
+trường — không lưu mật khẩu trong mã nguồn.
+
+### Chạy local
+
+Cách 1: dùng biến môi trường (nhanh):
+
+```bash
+export DASHBOARD_ADMIN_PASSWORD='mat-khau-cua-ban'
+streamlit run dashboard/app.py
+```
+
+Cách 2: tạo file `.streamlit/secrets.toml` tại thư mục bạn chạy Streamlit.
+Nếu chạy lệnh từ `pv_battery_rl/`:
+
+```bash
+mkdir -p .streamlit
+cat > .streamlit/secrets.toml <<'EOF'
+[admin]
+password = "mat-khau-cua-ban"
+EOF
+```
+
+Nếu chạy lệnh từ thư mục `dashboard/`, đặt file tại
+`dashboard/.streamlit/secrets.toml`.
+
+### Streamlit Community Cloud
+
+Vào **App settings → Secrets**, thêm:
+
+```toml
+[admin]
+password = "mat-khau-cua-ban"
+```
+
+Sau đó mở tab **Quản trị**, nhập mật khẩu. Nếu chưa cấu hình, tab này chỉ hiển
+thị hướng dẫn và không cho truy cập.
+
+> Đây là lớp bảo vệ đơn giản cho dashboard demo, không thay thế SSO/phân quyền
+> đầy đủ. Không đặt dữ liệu nhạy cảm trong repo công khai.
+
 ## Lưu ý
 
 - Không cần `results/models/` cho dashboard.
@@ -57,3 +101,4 @@ các file đã có trong repo:
   nơi khác; khi đó cần bổ sung `torch`/`stable-baselines3` vào requirements.
 - Dashboard hiện dùng rule-based simulation để minh họa, không thay thế kết quả
   đánh giá RL trong báo cáo.
+- `secrets.toml` đã được thêm vào `.gitignore`; không commit mật khẩu.

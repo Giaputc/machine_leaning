@@ -6,8 +6,13 @@ Chạy local (từ thư mục gốc repo):
 
 from __future__ import annotations
 
+import hmac
+import io
+import os
+import platform
+import zipfile
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import altair as alt
@@ -175,6 +180,263 @@ def date_bounds(value, default_start: date, default_end: date) -> tuple[date, da
             return value[0], value[0]
         return default_start, default_end
     return value, value
+
+
+# ---------------------------------------------------------------------------
+# Chẩn đoán dữ liệu / quản trị
+# ---------------------------------------------------------------------------
+def data_quality_frame(df: pd.DataFrame) -> pd.DataFrame:
+    """Bảng kiểm tra nhanh chất lượng dữ liệu theo giờ."""
+    gaps = df.index.to_series().diff().dropna()
+    n_dup = int(df.index.duplicated().sum())
+    n_missing = int(df.isna().sum().sum())
+    n_gap = int((gaps > pd.Timedelta(hours=1)).sum())
+    checks = [
+        ("Số dòng", f"{len(df):,}", "OK"),
+        ("Từ ngày", df.index.min().strftime("%Y-%m-%d %H:%M"), "OK"),
+        ("Đến ngày", df.index.max().strftime("%Y-%m-%d %H:%M"), "OK"),
+        ("Bước thời gian trung vị", str(gaps.median()) if len(gaps) else "—", "OK"),
+        ("Khoảng trống > 1 giờ", f"{n_gap:,}", "OK" if n_gap == 0 else "Cần xem"),
+        ("Timestamp trùng", f"{n_dup:,}", "OK" if n_dup == 0 else "Cần xem"),
+        ("Ô dữ liệu thiếu", f"{n_missing:,}", "OK" if n_missing == 0 else "Cần xem"),
+        ("Load âm", f"{int((df['load'] < 0).sum()):,}", "OK" if (df["load"] < 0).sum() == 0 else "Cần xem"),
+        ("PV âm", f"{int((df['pv'] < 0).sum()):,}", "OK" if (df["pv"] < 0).sum() == 0 else "Cần xem"),
+        ("Giá <= 0", f"{int((df['price'] <= 0).sum()):,}", "OK" if (df["price"] <= 0).sum() == 0 else "Cần xem"),
+        ("Khoảng giá", f"{df['price'].min():,.0f} – {df['price'].max():,.0f} đ/kWh", "OK"),
+    ]
+    return pd.DataFrame(checks, columns=["Mục kiểm tra", "Giá trị", "Trạng thái"])
+
+
+def data_columns_frame(df: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for col in df.columns:
+        rows.append(
+            {
+                "Cột": col,
+                "Kiểu": str(df[col].dtype),
+                "Thiếu": int(df[col].isna().sum()),
+                "Nhỏ nhất": f"{df[col].min():,.3f}" if pd.api.types.is_numeric_dtype(df[col]) else "—",
+                "Lớn nhất": f"{df[col].max():,.3f}" if pd.api.types.is_numeric_dtype(df[col]) else "—",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def results_inventory() -> pd.DataFrame:
+    rows = []
+    for path in sorted(RESULTS.iterdir()):
+        if not path.is_file() or path.suffix.lower() not in {".csv", ".json", ".txt"}:
+            continue
+        stat = path.stat()
+        size_kb = stat.st_size / 1024
+        modified = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        shape = "—"
+        status = "OK"
+        if path.suffix.lower() == ".csv":
+            try:
+                df = pd.read_csv(path)
+                shape = f"{len(df):,} × {len(df.columns)}"
+            except Exception as exc:  # pragma: no cover - lỗi file hiếm gặp
+                shape = "—"
+                status = f"Lỗi đọc: {exc.__class__.__name__}"
+        elif path.suffix.lower() == ".json":
+            shape = "JSON"
+        elif path.suffix.lower() == ".txt":
+            shape = "TXT"
+        rows.append(
+            {
+                "Tệp": path.name,
+                "Kích thước (KB)": size_kb,
+                "Số dòng × cột": shape,
+                "Cập nhật": modified,
+                "Trạng thái": status,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def seed_integrity_frame(rl: pd.DataFrame, base: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for algo, label in ALGO_LABELS.items():
+        n_seed = int(rl.loc[rl["algo"] == algo, "seed"].nunique())
+        status = "OK" if n_seed == 5 else ("Thiếu seed" if n_seed < 5 else "Dư seed")
+        rows.append(
+            {
+                "Nhóm": "RL",
+                "Phương pháp": label,
+                "Số seed": str(n_seed),
+                "Kỳ vọng": "5",
+                "Trạng thái": status,
+            }
+        )
+    for _, r in base.iterrows():
+        rows.append(
+            {
+                "Nhóm": "Baseline",
+                "Phương pháp": BASELINE_LABELS.get(r["algo"], r["algo"]),
+                "Số seed": "—",
+                "Kỳ vọng": "1",
+                "Trạng thái": "OK",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def environment_table() -> pd.DataFrame:
+    rows = [
+        ("Python", platform.python_version()),
+        ("Streamlit", st.__version__),
+        ("pandas", pd.__version__),
+        ("numpy", np.__version__),
+        ("Altair", alt.__version__),
+        ("Hệ điều hành", platform.platform()),
+        ("Thư mục app", str(Path(__file__).resolve().parent)),
+        ("Thư mục dữ liệu", str(DATA_PATH.parent)),
+        ("Thời điểm kiểm tra", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")),
+    ]
+    return pd.DataFrame(rows, columns=["Thành phần", "Giá trị"])
+
+
+def build_results_zip() -> bytes:
+    """Đóng gói các file CSV/JSON/TXT trong results/ để tải xuống."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in sorted(RESULTS.iterdir()):
+            if path.is_file() and path.suffix.lower() in {".csv", ".json", ".txt"}:
+                zf.write(path, arcname=str(path.relative_to(ROOT)))
+    return buffer.getvalue()
+
+
+def configured_admin_password() -> str:
+    """Đọc mật khẩu admin từ Streamlit secrets hoặc biến môi trường."""
+    try:
+        password = st.secrets["admin"]["password"]
+        if password:
+            return str(password)
+    except Exception:
+        pass
+    return os.environ.get("DASHBOARD_ADMIN_PASSWORD", "")
+
+
+def admin_login_panel() -> bool:
+    if st.session_state.get("admin_ok"):
+        return True
+
+    password = configured_admin_password()
+    if not password:
+        st.warning("Tab quản trị chưa được cấu hình mật khẩu.")
+        st.markdown(
+            """
+**Cách bật quản trị**
+
+- **Streamlit Community Cloud:** vào **App settings → Secrets**, thêm:
+  ```toml
+  [admin]
+  password = "mật-khẩu-của-bạn"
+  ```
+- **Chạy local:** đặt biến môi trường `DASHBOARD_ADMIN_PASSWORD`, hoặc tạo
+  `.streamlit/secrets.toml` cùng cấp với thư mục chạy Streamlit.
+- Không commit file `secrets.toml` lên GitHub.
+"""
+        )
+        st.caption("Trang quản trị chỉ đọc dữ liệu/kết quả, không sửa nội dung repo.")
+        return False
+
+    with st.form("admin_login_form"):
+        entered = st.text_input("Mật khẩu quản trị", type="password")
+        submitted = st.form_submit_button("Đăng nhập", type="primary")
+
+    if submitted:
+        if hmac.compare_digest(entered, password):
+            st.session_state.admin_ok = True
+            st.session_state.admin_login_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            st.rerun()
+        else:
+            st.error("Sai mật khẩu.")
+
+    st.caption("Mật khẩu chỉ dùng để mở tab quản trị; không lưu trong mã nguồn.")
+    return False
+
+
+def render_admin(
+    hourly: pd.DataFrame,
+    base: pd.DataFrame,
+    rl: pd.DataFrame,
+) -> None:
+    top1, top2, top3, top4 = st.columns(4)
+    top1.metric("Số giờ dữ liệu", f"{len(hourly):,}")
+    top2.metric(
+        "Khoảng dữ liệu",
+        f"{hourly.index.min():%Y-%m-%d} → {hourly.index.max():%Y-%m-%d}",
+    )
+    top3.metric("Seed RL", f"{len(rl)}")
+    top4.metric("Tệp kết quả", f"{len(results_inventory()):,}")
+
+    st.markdown("### Sức khỏe dữ liệu")
+    st.dataframe(data_quality_frame(hourly), hide_index=True, width="stretch")
+
+    st.markdown("### Kiểm tra seed và baseline")
+    st.dataframe(seed_integrity_frame(rl, base), hide_index=True, width="stretch")
+
+    st.markdown("### Kho tệp kết quả")
+    inventory = results_inventory()
+    st.dataframe(inventory, hide_index=True, width="stretch")
+    monitors = list((RESULTS / "monitors").glob("*.csv"))
+    model_files = list((RESULTS / "models").glob("*")) if (RESULTS / "models").exists() else []
+    st.caption(
+        f"Monitor files: {len(monitors)} · Model files: {len(model_files)} · "
+        "Model files không bắt buộc cho dashboard."
+    )
+
+    st.markdown("### Tải xuống")
+    dl1, dl2, dl3 = st.columns(3)
+    with dl1:
+        st.download_button(
+            "Dữ liệu theo giờ (CSV)",
+            data=DATA_PATH.read_bytes(),
+            file_name="hourly.csv",
+            mime="text/csv",
+        )
+    with dl2:
+        summary_tables = RESULTS / "summary_tables.txt"
+        st.download_button(
+            "Bảng tổng hợp (TXT)",
+            data=summary_tables.read_bytes() if summary_tables.exists() else b"",
+            file_name="summary_tables.txt",
+            mime="text/plain",
+            disabled=not summary_tables.exists(),
+        )
+    with dl3:
+        st.download_button(
+            "Gói kết quả (ZIP)",
+            data=build_results_zip(),
+            file_name="pv_battery_results.zip",
+            mime="application/zip",
+        )
+
+    st.markdown("### Môi trường chạy")
+    st.dataframe(environment_table(), hide_index=True, width="stretch")
+
+    st.markdown("### Bảo trì")
+    b1, b2 = st.columns(2)
+    with b1:
+        if st.button("Xoá cache và tải lại", width="stretch"):
+            st.cache_data.clear()
+            st.rerun()
+    with b2:
+        if st.button("Đăng xuất quản trị", width="stretch"):
+            st.session_state.pop("admin_ok", None)
+            st.session_state.pop("admin_login_at", None)
+            st.rerun()
+
+    login_at = st.session_state.get("admin_login_at")
+    if login_at:
+        st.caption(f"Phiên quản trị bắt đầu: {login_at}")
+
+    st.info(
+        "Trang quản trị là lớp kiểm tra vận hành, không phải hệ thống phân quyền đầy đủ. "
+        "Với dữ liệu nhạy cảm, nên dùng SSO/reverse proxy và không công khai app."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -394,6 +656,8 @@ def main() -> None:
 
     rule_row = base.loc[base["algo"] == "rule"].iloc[0]
     mpc_row = base.loc[base["algo"] == "mpc_forecast"].iloc[0]
+    no_row = base.loc[base["algo"] == "no_battery"].iloc[0]
+    lp_row = base.loc[base["algo"] == "lp_oracle"].iloc[0]
     rl_summary = summary[summary["type"] == "RL"].sort_values("adj_cost")
     best_rl = rl_summary.iloc[0]
     gap_pct = (best_rl["adj_cost"] - rule_row["adj_cost"]) / rule_row["adj_cost"] * 100
@@ -411,6 +675,11 @@ def main() -> None:
         "- Biểu giá EVN QĐ 4495 / QĐ 648"
     )
     st.sidebar.caption("Dữ liệu báo cáo: 2018-07-01 → 2019-12-31.")
+    st.sidebar.markdown("---")
+    if st.session_state.get("admin_ok"):
+        st.sidebar.success("Quản trị đã đăng nhập")
+    else:
+        st.sidebar.caption("Quản trị: mở tab **Quản trị** để đăng nhập.")
 
     tabs = st.tabs(
         [
@@ -419,6 +688,7 @@ def main() -> None:
             "So sánh phương pháp",
             "Học & độ bền",
             "Mô phỏng nhanh",
+            "Quản trị",
         ]
     )
 
@@ -451,6 +721,32 @@ def main() -> None:
             delta_color="inverse",
         )
 
+        st.markdown("### Chỉ số bổ sung")
+        d1, d2, d3, d4 = st.columns(4)
+        d1.metric(
+            "LP Oracle (cận dưới)",
+            fmt_cost(lp_row["adj_cost"]),
+            "chi phí nhỏ nhất",
+            delta_color="off",
+        )
+        d2.metric(
+            "Không pin (mốc)",
+            fmt_cost(no_row["adj_cost"]),
+            "chưa tối ưu",
+            delta_color="off",
+        )
+        d3.metric(
+            "Best RL vs không pin",
+            fmt_pct((no_row["adj_cost"] - best_rl["adj_cost"]) / no_row["adj_cost"]),
+            "tiết kiệm chi phí",
+        )
+        d4.metric(
+            "Quy mô thực nghiệm",
+            f"{len(rl)} seed-runs",
+            f"{rl['algo'].nunique()} tác tử RL",
+            delta_color="off",
+        )
+
         st.markdown("### Kết luận nhanh")
         st.markdown(
             f"""
@@ -464,6 +760,39 @@ def main() -> None:
   dự báo tốt hơn rule.
 """
         )
+
+        st.markdown("### Bảng xếp hạng nhanh")
+        quick = summary.sort_values("adj_cost").head(6).copy()
+        quick["Chi phí"] = quick["adj_cost"].map(fmt_cost)
+        quick["Tiết kiệm/LP"] = quick["saving"].map(fmt_pct)
+        quick["Chu kỳ"] = quick["cycles"].map(lambda x: f"{x:.1f}")
+        st.dataframe(
+            quick[["label", "type", "Chi phí", "Tiết kiệm/LP", "Chu kỳ"]].rename(
+                columns={"label": "Phương pháp", "type": "Loại"}
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+
+        st.markdown("### Độ phủ dữ liệu")
+        v1, v2, v3, v4 = st.columns(4)
+        v1.metric("Số giờ", f"{len(hourly):,}")
+        v2.metric("Bắt đầu", hourly.index.min().strftime("%Y-%m-%d"))
+        v3.metric("Kết thúc", hourly.index.max().strftime("%Y-%m-%d"))
+        v4.metric("Ô dữ liệu thiếu", f"{int(hourly.isna().sum().sum()):,}")
+
+        with st.expander("Cách đọc các chỉ số"):
+            st.markdown(
+                """
+- **adj_cost** là chi phí điện đã hiệu chỉnh theo giá trị năng lượng còn lại trong pin
+  cuối kỳ; đây là chỉ số dùng xuyên suốt dashboard.
+- **Tiết kiệm/LP** chuẩn hoá theo khoảng cách giữa “không pin” và LP Oracle:
+  `(no_battery − method) / (no_battery − LP)`. Giá trị càng cao càng tốt.
+- **Chu kỳ** là số chu kỳ sạc–xả tương đương; quá cao có thể làm tăng hao mòn.
+- **RL** gồm PPO/SAC/custom PPO/residual/BC; **Baseline** là rule/MPC; **Oracle**
+  là LP biết trước toàn bộ chuỗi giá và phụ tải.
+"""
+            )
 
         st.markdown("### Bức tranh tổng thể")
         st.altair_chart(saving_bar_chart(summary), width="stretch")
@@ -538,6 +867,44 @@ def main() -> None:
             "và biểu giá EVN theo ngày. `--synthetic` không được dùng cho kết quả báo cáo."
         )
 
+        st.markdown("### Chất lượng dữ liệu toàn bộ")
+        with st.expander("Kiểm tra chi tiết", expanded=False):
+            st.dataframe(data_quality_frame(hourly), hide_index=True, width="stretch")
+            st.markdown("**Mô tả cột**")
+            st.dataframe(data_columns_frame(hourly), hide_index=True, width="stretch")
+
+        st.markdown("### Diễn biến theo tháng")
+        monthly = hourly.resample("MS").agg(
+            {"load": "mean", "pv": "mean", "price": "mean"}
+        )
+        st.line_chart(monthly[["load", "pv"]], height=260)
+        st.line_chart(monthly[["price"]], height=180)
+        st.caption(
+            "Giá trị là trung bình theo giờ trong từng tháng; tháng đầu/cuối có thể "
+            "chưa đủ ngày do phạm vi dữ liệu."
+        )
+
+        if not view.empty:
+            st.markdown("### Phân bố giá trong khoảng đã chọn")
+            hist = (
+                alt.Chart(view.reset_index())
+                .mark_bar(color="#f59e0b", opacity=0.8)
+                .encode(
+                    x=alt.X("price:Q", bin=alt.Bin(maxbins=30), title="Giá (đ/kWh)"),
+                    y=alt.Y("count()", title="Số giờ"),
+                    tooltip=[alt.Tooltip("count():Q", title="Số giờ")],
+                )
+                .properties(height=230)
+            )
+            st.altair_chart(hist, width="stretch")
+
+            st.download_button(
+                "Tải dữ liệu khoảng đã chọn (CSV)",
+                data=view.reset_index().to_csv(index=False).encode("utf-8-sig"),
+                file_name=f"hourly_{start}_{end}.csv",
+                mime="text/csv",
+            )
+
     # ------------------------------------------------------------------
     # Tab 3: So sánh phương pháp
     # ------------------------------------------------------------------
@@ -563,12 +930,88 @@ def main() -> None:
         st.markdown("**Tỷ lệ tiết kiệm so với LP**")
         st.altair_chart(saving_bar_chart(summary), width="stretch")
 
+        st.markdown("### Thống kê theo seed")
+        seed_stats = (
+            rl.groupby("algo")
+            .agg(
+                n=("seed", "nunique"),
+                mean=("adj_cost", "mean"),
+                std=("adj_cost", "std"),
+                min=("adj_cost", "min"),
+                max=("adj_cost", "max"),
+                saving=("saving_ratio_vs_LP", "mean"),
+            )
+            .reset_index()
+        )
+        seed_stats["label"] = seed_stats["algo"].map(ALGO_LABELS)
+        seed_stats["gap_vs_rule"] = (
+            (seed_stats["mean"] - rule_row["adj_cost"]) / rule_row["adj_cost"] * 100
+        )
+        seed_display = seed_stats.sort_values("mean").copy()
+        seed_display["mean"] = seed_display["mean"].map(fmt_cost)
+        seed_display["std"] = seed_display["std"].map(
+            lambda x: f"{x / 1e8:.3f} × 10⁸" if pd.notna(x) else "—"
+        )
+        seed_display["min"] = seed_display["min"].map(fmt_cost)
+        seed_display["max"] = seed_display["max"].map(fmt_cost)
+        seed_display["saving"] = seed_display["saving"].map(fmt_pct)
+        seed_display["gap_vs_rule"] = seed_display["gap_vs_rule"].map(
+            lambda x: f"{x:+.2f}%"
+        )
+        st.dataframe(
+            seed_display[
+                ["label", "n", "mean", "std", "min", "max", "saving", "gap_vs_rule"]
+            ].rename(
+                columns={
+                    "label": "Tác tử",
+                    "n": "Số seed",
+                    "mean": "adj_cost TB",
+                    "std": "Độ lệch chuẩn",
+                    "min": "Tốt nhất",
+                    "max": "Xấu nhất",
+                    "saving": "Tiết kiệm/LP",
+                    "gap_vs_rule": "So với rule",
+                }
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+        st.caption(
+            "Độ lệch chuẩn lớn cho thấy kết quả phụ thuộc seed; đây là lý do cần "
+            "báo cáo cả phân bố thay vì chỉ seed tốt nhất."
+        )
+
         st.markdown("**Phân tán theo seed**")
         st.altair_chart(
             seed_scatter_chart(rl, float(rule_row["adj_cost"])),
             width="stretch",
         )
         st.caption("Đường đỏ đứt nét là mức chi phí của rule; thấp hơn là tốt hơn.")
+
+        st.markdown("**Phân bố chi phí theo seed**")
+        box_df = rl[["algo", "seed", "adj_cost"]].copy()
+        box_df["label"] = box_df["algo"].map(ALGO_LABELS)
+        box_order = [ALGO_LABELS[a] for a in RL_FILES if a in set(box_df["algo"])]
+        box_base = (
+            alt.Chart(box_df)
+            .mark_boxplot(extent="min-max", size=48)
+            .encode(
+                x=alt.X("label:N", sort=box_order, title=None),
+                y=alt.Y("adj_cost:Q", title="Chi phí hiệu chỉnh (đ)"),
+                color=alt.Color("label:N", legend=None),
+                tooltip=[
+                    alt.Tooltip("label:N", title="Tác tử"),
+                    alt.Tooltip("adj_cost:Q", title="adj_cost", format=".3e"),
+                ],
+            )
+        )
+        rule_line = (
+            alt.Chart(pd.DataFrame({"y": [float(rule_row["adj_cost"])]}))
+            .mark_rule(color="#dc2626", strokeDash=[5, 5])
+            .encode(y="y:Q")
+        )
+        st.altair_chart((box_base + rule_line).properties(height=320), width="stretch")
+        st.caption("Hộp cho thấy trung vị và khoảng phân bố; đường đỏ là rule.")
 
         st.markdown("**Phân rã chi phí của một tác tử**")
         diag = load_diagnose()
@@ -588,6 +1031,21 @@ def main() -> None:
             }
         )
         st.bar_chart(comp_df.set_index("Thành phần"), height=220)
+
+        comp_stats = (
+            d[["energy_cost", "deg_cost", "terminal_adj"]]
+            .agg(["mean", "min", "max"])
+            .T.reset_index()
+        )
+        comp_stats.columns = ["Thành phần", "Trung bình", "Nhỏ nhất", "Lớn nhất"]
+        comp_stats["Thành phần"] = [
+            "Chi phí năng lượng",
+            "Hao mòn pin",
+            "Điều chỉnh SoC cuối",
+        ]
+        for col in ["Trung bình", "Nhỏ nhất", "Lớn nhất"]:
+            comp_stats[col] = comp_stats[col].map(lambda x: f"{x:,.0f} đ")
+        st.dataframe(comp_stats, hide_index=True, width="stretch")
         st.caption("Giá trị âm của điều chỉnh SoC cuối nghĩa là pin còn dư năng lượng cuối kỳ.")
 
     # ------------------------------------------------------------------
@@ -619,6 +1077,89 @@ def main() -> None:
             st.altair_chart(chart, width="stretch")
             if kind != "tariff":
                 st.caption("Dải mờ là khoảng tin cậy 95% theo seed.")
+
+        st.markdown("### Bảng độ bền")
+        if kind == "pv":
+            d_rob = rob[rob["scenario"].str.startswith("sigma=")].copy()
+        elif kind == "load":
+            d_rob = rob[rob["scenario"].str.startswith("load_sigma=")].copy()
+        else:
+            d_rob = rob[rob["scenario"] == "tariff_2026_zero_shot"].copy()
+
+        if not d_rob.empty:
+            rule_by_scenario = (
+                rob.loc[rob["algo"] == "rule"]
+                .set_index("scenario")["mean"]
+                .to_dict()
+            )
+            d_rob["rule_cost"] = d_rob["scenario"].map(rule_by_scenario)
+            d_rob["gap_vs_rule"] = (
+                (d_rob["mean"] - d_rob["rule_cost"]) / d_rob["rule_cost"] * 100
+            )
+            if kind == "tariff":
+                rob_table = d_rob[
+                    [
+                        "algo",
+                        "n_seeds",
+                        "mean",
+                        "saving_mean",
+                        "saving_ci_low",
+                        "saving_ci_high",
+                        "gap_vs_rule",
+                    ]
+                ].copy()
+            else:
+                rob_table = (
+                    d_rob.groupby("algo")
+                    .agg(
+                        n_seeds=("n_seeds", "max"),
+                        scenarios=("scenario", "nunique"),
+                        mean=("mean", "mean"),
+                        saving_mean=("saving_mean", "mean"),
+                        saving_worst=("saving_mean", "min"),
+                        saving_best=("saving_mean", "max"),
+                        gap_vs_rule=("gap_vs_rule", "mean"),
+                    )
+                    .reset_index()
+                )
+            rob_table["label"] = rob_table["algo"].map(ALGO_LABELS)
+            if "scenarios" in rob_table.columns:
+                rob_table["scenarios"] = rob_table["scenarios"].astype(int)
+            for col in ["mean"]:
+                rob_table[col] = rob_table[col].map(fmt_cost)
+            for col in ["saving_mean", "saving_ci_low", "saving_ci_high", "saving_worst", "saving_best"]:
+                if col in rob_table.columns:
+                    rob_table[col] = rob_table[col].map(fmt_pct)
+            rob_table["gap_vs_rule"] = rob_table["gap_vs_rule"].map(
+                lambda x: f"{x:+.2f}%" if pd.notna(x) else "—"
+            )
+            cols = ["label", "n_seeds"]
+            if "scenarios" in rob_table.columns:
+                cols.append("scenarios")
+            cols += ["mean", "saving_mean", "gap_vs_rule"]
+            cols += [c for c in ["saving_worst", "saving_best", "saving_ci_low", "saving_ci_high"] if c in rob_table.columns]
+            st.dataframe(
+                rob_table[cols].rename(
+                    columns={
+                        "label": "Tác tử",
+                        "n_seeds": "Seed",
+                        "scenarios": "Số kịch bản",
+                        "mean": "adj_cost TB",
+                        "saving_mean": "Tiết kiệm TB",
+                        "saving_worst": "Tiết kiệm xấu nhất",
+                        "saving_best": "Tiết kiệm tốt nhất",
+                        "saving_ci_low": "CI thấp",
+                        "saving_ci_high": "CI cao",
+                        "gap_vs_rule": "So với rule",
+                    }
+                ),
+                hide_index=True,
+                width="stretch",
+            )
+            st.caption(
+                "Với nhiễu PV/phụ tải, bảng tổng hợp trên nhiều mức sigma; "
+                "với tariff 2026, bảng là kết quả zero-shot."
+            )
 
         st.subheader("Tầm quan trọng của dự báo")
         imp = load_importance()
@@ -654,6 +1195,61 @@ def main() -> None:
             st.caption(
                 "Permutation/masking cho thấy tác tử phụ thuộc vào tín hiệu dự báo nào."
             )
+
+            st.markdown("**Mức thay đổi hành động**")
+            action_agg = (
+                d.groupby("perturbation", as_index=False)
+                .agg(
+                    action=("mean_abs_action_change", "mean"),
+                    frac=("action_change_frac", "mean"),
+                )
+            )
+            action_agg["label"] = action_agg["perturbation"].map(PERTURB_LABELS)
+            action_chart = (
+                alt.Chart(action_agg)
+                .mark_bar(color="#0f766e")
+                .encode(
+                    x=alt.X("action:Q", title="|Δp| trung bình"),
+                    y=alt.Y("label:N", sort="-x", title=None),
+                    tooltip=[
+                        alt.Tooltip("label:N", title="Nhiễu"),
+                        alt.Tooltip("action:Q", title="|Δp| TB", format=".3f"),
+                        alt.Tooltip("frac:Q", title="Tỷ lệ thay đổi", format=".1%"),
+                    ],
+                )
+                .properties(height=260)
+            )
+            st.altair_chart(action_chart, width="stretch")
+
+            with st.expander("Bảng importance đầy đủ"):
+                imp_show = d[
+                    [
+                        "seed",
+                        "perturbation",
+                        "adj_cost",
+                        "delta_cost",
+                        "delta_cost_pct",
+                        "mean_abs_action_change",
+                        "action_change_frac",
+                    ]
+                ].copy()
+                imp_show["perturbation"] = imp_show["perturbation"].map(
+                    lambda x: PERTURB_LABELS.get(x, x)
+                )
+                imp_show["adj_cost"] = imp_show["adj_cost"].map(fmt_cost)
+                imp_show["delta_cost"] = imp_show["delta_cost"].map(
+                    lambda x: f"{x:+,.0f} đ"
+                )
+                imp_show["delta_cost_pct"] = imp_show["delta_cost_pct"].map(
+                    lambda x: f"{x:+.2f}%"
+                )
+                imp_show["mean_abs_action_change"] = imp_show[
+                    "mean_abs_action_change"
+                ].map(lambda x: f"{x:.3f}")
+                imp_show["action_change_frac"] = imp_show[
+                    "action_change_frac"
+                ].map(fmt_pct)
+                st.dataframe(imp_show, hide_index=True, width="stretch")
 
     # ------------------------------------------------------------------
     # Tab 5: Mô phỏng nhanh
@@ -697,14 +1293,147 @@ def main() -> None:
             sim = sim_df.copy()
             sim["p_rule"] = rule["p"]
             sim["soc_kwh"] = rule["soc"]
+            net = sim["load"] - sim["pv"]
+            net_after = net + sim["p_rule"]
+            sim["grid_import"] = np.maximum(net_after, 0.0)
+            sim["grid_export"] = np.maximum(-net_after, 0.0)
+            sim["grid_import_no"] = np.maximum(net, 0.0)
+            sim["grid_export_no"] = np.maximum(-net, 0.0)
+            sim["cost_rule"] = (
+                sim["price"] * sim["grid_import"]
+                - sim["sell"] * sim["grid_export"]
+                + b.kappa * sim["p_rule"].abs()
+            ) * b.dt
+            sim["cost_no"] = (
+                sim["price"] * sim["grid_import_no"]
+                - sim["sell"] * sim["grid_export_no"]
+            ) * b.dt
+
+            charge_kwh = float(sim.loc[sim["p_rule"] > 0, "p_rule"].sum() * b.dt)
+            discharge_kwh = float(-sim.loc[sim["p_rule"] < 0, "p_rule"].sum() * b.dt)
+            import_kwh = float(sim["grid_import"].sum() * b.dt)
+            export_kwh = float(sim["grid_export"].sum() * b.dt)
+            final_soc = float(sim["soc_kwh"].iloc[-1])
+            avg_daily_cost = float(rule["cost"] / max(len(sim) / 24, 1))
+            deg_cost = b.kappa * float(sim["p_rule"].abs().sum() * b.dt)
+
+            b1, b2, b3, b4 = st.columns(4)
+            b1.metric("Nạp pin", f"{charge_kwh:,.0f} kWh")
+            b2.metric("Xả pin", f"{discharge_kwh:,.0f} kWh")
+            b3.metric("Mua từ lưới", f"{import_kwh:,.0f} kWh")
+            b4.metric("Bán lên lưới", f"{export_kwh:,.0f} kWh")
+
+            c1, c2, c3 = st.columns(3)
+            c1.metric("SoC cuối", f"{final_soc:,.0f} kWh")
+            c2.metric("Chi phí TB/ngày", fmt_cost(avg_daily_cost))
+            c3.metric("Hao mòn pin", fmt_cost(deg_cost))
+            st.caption(
+                "SoC cuối khác 50% sẽ được phản ánh trong adj_cost qua giá trị năng lượng cuối kỳ."
+            )
+
             st.markdown("**Công suất**")
             st.line_chart(sim[["load", "pv", "p_rule"]], height=300)
             st.markdown("**Trạng thái sạc (SoC)**")
             st.line_chart(sim[["soc_kwh"]], height=190)
+            st.markdown("**Trao đổi với lưới**")
+            st.line_chart(sim[["grid_import", "grid_export"]], height=220)
             st.caption(
                 "p_rule > 0 là sạc; p_rule < 0 là xả. Rule ưu tiên hấp thụ PV dư, "
                 "xả khi giá cao và sạc khi giá thấp."
             )
+
+            sim["date"] = pd.to_datetime(sim.index).date
+            daily = (
+                sim.groupby("date", as_index=False)
+                .agg(
+                    load=("load", "sum"),
+                    pv=("pv", "sum"),
+                    cost_no=("cost_no", "sum"),
+                    cost_rule=("cost_rule", "sum"),
+                    soc_end=("soc_kwh", "last"),
+                )
+            )
+            daily["date"] = pd.to_datetime(daily["date"])
+            daily_long = daily.melt(
+                id_vars="date",
+                value_vars=["cost_no", "cost_rule"],
+                var_name="method",
+                value_name="cost",
+            )
+            daily_long["method"] = daily_long["method"].map(
+                {"cost_no": "Không pin", "cost_rule": "Có pin (rule)"}
+            )
+            daily_chart = (
+                alt.Chart(daily_long)
+                .mark_line(point=True)
+                .encode(
+                    x=alt.X("date:T", title="Ngày"),
+                    y=alt.Y("cost:Q", title="Chi phí (đ)"),
+                    color=alt.Color("method:N", title=None),
+                    tooltip=[
+                        alt.Tooltip("date:T", title="Ngày", format="%Y-%m-%d"),
+                        alt.Tooltip("method:N", title="Phương án"),
+                        alt.Tooltip("cost:Q", title="Chi phí", format=",.0f"),
+                    ],
+                )
+                .properties(height=300)
+            )
+            st.markdown("**Chi phí theo ngày**")
+            st.altair_chart(daily_chart, width="stretch")
+
+            with st.expander("Bảng chi tiết theo ngày"):
+                daily_show = daily.copy()
+                daily_show["date"] = daily_show["date"].dt.strftime("%Y-%m-%d")
+                daily_show["cost_no"] = daily_show["cost_no"].map(fmt_cost)
+                daily_show["cost_rule"] = daily_show["cost_rule"].map(fmt_cost)
+                daily_show["soc_end"] = daily_show["soc_end"].map(lambda x: f"{x:.0f} kWh")
+                st.dataframe(
+                    daily_show.rename(
+                        columns={
+                            "date": "Ngày",
+                            "load": "Phụ tải (kWh)",
+                            "pv": "PV (kWh)",
+                            "cost_no": "Chi phí không pin",
+                            "cost_rule": "Chi phí có pin",
+                            "soc_end": "SoC cuối ngày",
+                        }
+                    ),
+                    hide_index=True,
+                    width="stretch",
+                )
+
+            st.download_button(
+                "Tải kết quả mô phỏng (CSV)",
+                data=sim.reset_index().to_csv(index=False).encode("utf-8-sig"),
+                file_name=f"simulation_{s0}_{s1}.csv",
+                mime="text/csv",
+            )
+
+            with st.expander("Giả thiết và công thức mô phỏng"):
+                st.markdown(
+                    f"""
+- Pin có dung lượng `E = {b.E:.0f} kWh`, công suất `P = {b.P:.0f} kW`,
+  hiệu suất `ηc = ηd = {b.eta_c:.2f}`, hao mòn `κ = {b.kappa:.0f} đ/kWh`.
+- Giới hạn SoC: `{b.smin:.0f}–{b.smax:.0f} kWh`; SoC đầu kỳ: `{b.s0:.0f} kWh`.
+- Công suất dương là sạc, âm là xả; công suất được cắt theo `P` và giới hạn SoC.
+- Chi phí mỗi giờ:
+  `price × mua_lưới − sell × bán_lưới + κ × |p|`.
+- `adj_cost` trừ đi giá trị năng lượng còn lại cuối kỳ theo giá trung bình.
+- Đây là mô phỏng **rule-based**, không phải chính sách RL đã huấn luyện.
+"""
+                )
+
+    # ------------------------------------------------------------------
+    # Tab 6: Quản trị
+    # ------------------------------------------------------------------
+    with tabs[5]:
+        st.subheader("Quản trị vận hành")
+        st.caption(
+            "Khu vực kiểm tra dữ liệu, kết quả, môi trường chạy và tải xuống. "
+            "Trang chỉ đọc, không sửa nội dung repo."
+        )
+        if admin_login_panel():
+            render_admin(hourly, base, rl)
 
     st.markdown("---")
     st.caption(
