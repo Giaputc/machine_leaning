@@ -12,9 +12,23 @@ pv_battery_rl/
 ├── results/            # Kết quả chạy và mô hình đã lưu
 ├── docs/               # DATASHEET.md, MODEL_CARD.md, Beginner_Guide.md (giải thích cho người mới)
 ├── report/             # Báo cáo LaTeX (main.tex)
+├── dashboard/          # Streamlit dashboard tổng quan (app.py + requirements.txt)
+├── .streamlit/         # Theme/config cho dashboard khi chạy local
 ├── requirements.txt
 └── README.md
 ```
+
+## Dashboard tổng quan (Streamlit)
+Dashboard đọc trực tiếp dữ liệu đã xử lý và kết quả trong `results/`, không cần model RL:
+
+```bash
+pip install -r dashboard/requirements.txt
+streamlit run dashboard/app.py
+```
+
+Deploy lên Streamlit Community Cloud: chọn repo, branch, main file
+`pv_battery_rl/dashboard/app.py` (đường dẫn từ gốc repo GitHub).
+Xem hướng dẫn chi tiết trong `dashboard/README.md`.
 
 ## Thứ tự chạy (từ thư mục gốc `pv_battery_rl/`)
 ```powershell
