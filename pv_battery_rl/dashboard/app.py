@@ -166,6 +166,17 @@ def fmt_pct(x: float) -> str:
     return f"{x * 100:.1f}%"
 
 
+def date_bounds(value, default_start: date, default_end: date) -> tuple[date, date]:
+    """Chuẩn hoá giá trị st.date_input (1 ngày, 2 ngày, hoặc rỗng)."""
+    if isinstance(value, (tuple, list)):
+        if len(value) == 2:
+            return value[0], value[1]
+        if len(value) == 1:
+            return value[0], value[0]
+        return default_start, default_end
+    return value, value
+
+
 # ---------------------------------------------------------------------------
 # Mô phỏng rule-based đơn giản
 # ---------------------------------------------------------------------------
@@ -479,10 +490,7 @@ def main() -> None:
             min_value=min_d,
             max_value=max_d,
         )
-        if isinstance(picked, (tuple, list)) and len(picked) == 2:
-            start, end = picked
-        else:
-            start = end = picked
+        start, end = date_bounds(picked, default_start, default_end)
 
         view = hourly.loc[str(start) : f"{end} 23:59:59"]
         if view.empty:
@@ -670,10 +678,7 @@ def main() -> None:
             max_value=hourly.index.max().date(),
             key="sim_dates",
         )
-        if isinstance(sim_start, (tuple, list)) and len(sim_start) == 2:
-            s0, s1 = sim_start
-        else:
-            s0 = s1 = sim_start
+        s0, s1 = date_bounds(sim_start, date(2019, 7, 1), date(2019, 7, 7))
         sim_df = hourly.loc[str(s0) : f"{s1} 23:59:59"]
         if sim_df.empty:
             st.warning("Khoảng đã chọn không có dữ liệu.")

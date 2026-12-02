@@ -35,7 +35,7 @@ streamlit run dashboard/app.py
    - **Repository**: repo chứa dự án này.
    - **Branch**: nhánh muốn deploy.
    - **Main file path**: `pv_battery_rl/dashboard/app.py` (đường dẫn tính từ gốc repo GitHub).
-5. Trong **Advanced settings**, chọn Python 3.12 (mặc định hiện tại) hoặc 3.11.
+5. Trong **Advanced settings**, chọn Python 3.14 (mặc định hiện tại) hoặc 3.12.
 6. Bấm **Deploy**.
 
 > Streamlit Community Cloud chưa có CLI/API deploy; lần tạo app đầu tiên phải làm
