@@ -8,8 +8,12 @@ venv/
 # Dữ liệu lớn & file trung gian
 data/raw/
 models/
+results/models/
 logs/
 *.zip
+
+# Tài liệu bài tập gốc, không đưa lên repo
+docs/BT/
 
 # LaTeX build artifacts
 report/*.aux

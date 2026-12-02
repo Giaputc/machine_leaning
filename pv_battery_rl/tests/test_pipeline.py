@@ -11,6 +11,7 @@ from src.custom_ppo import CustomPPO
 from scripts import build_dataset as bd
 from src.config import Battery
 from src.env import BatteryPVEnv, rollout
+from src.residual import RuleResidualEnv
 
 warnings.filterwarnings("ignore", message="TARIFF")
 
@@ -69,6 +70,15 @@ def check_data_continuity():
     print("OK 8: index liên tục, load_hat không look-ahead")
 
 
+def check_rule_residual_zero(te, b):
+    env = RuleResidualEnv(BatteryPVEnv(te, b, ep_len=len(te)), alpha=0.25)
+    p, sf = rollout(env, lambda o: np.zeros(1, dtype=np.float32), start=0, length=len(te))
+    p_rule, sf_rule = baselines.run_rule(te, b)
+    assert np.allclose(p, p_rule), np.max(np.abs(p - p_rule))
+    assert abs(sf - sf_rule) < 1e-9, (sf, sf_rule)
+    print("OK 9: residual=0 trung khit rule")
+
+
 def main():
     check_tariff()
     b = Battery()
@@ -119,6 +129,7 @@ def main():
     check_custom_ppo_logprob()
     check_gae_truncation()
     check_data_continuity()
+    check_rule_residual_zero(te, b)
 
 
 if __name__ == "__main__":

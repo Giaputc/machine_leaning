@@ -3,9 +3,9 @@
 > Tham chiếu cấu trúc: Mitchell et al. (2019), *Model Cards for Model Reporting*, FAT* 2019.
 
 ## 1. Thông tin chung (Model Details)
-- **Tên mô hình**: Bộ điều khiển sạc/xả pin lưu trữ liên tục dựa trên học tăng cường sâu (`PPO-SB3`, `SAC-SB3`, và `PPO-Custom` từ Phần A).
+- **Tên mô hình**: Bộ điều khiển sạc/xả pin lưu trữ liên tục dựa trên học tăng cường sâu (`PPO-SB3`, `SAC-SB3`, `PPO-Custom` từ Phần A, `PPO-Residual` và `PPO+BC`).
 - **Nhóm phát triển**: `[ĐIỀN TÊN NHÓM / 3 THÀNH VIÊN]` – Sinh viên năm cuối.
-- **Phiên bản & Ngày phát hành**: v1.0 (`2026-11-28`).
+- **Phiên bản & Ngày phát hành**: v1.1 (`2026-12-02`).
 - **Kiến trúc**:
   - Mạng chính sách & giá trị: MLP (`MlpPolicy` của Stable-Baselines3 hoặc mạng tự cài đặt Phần A).
   - Không gian quan sát (`obs`, $19$ chiều liên tục trong $[-5, 5]$):
@@ -29,6 +29,15 @@
   - Không dùng trực tiếp cho điều khiển phần cứng thời gian thực (mili-giây/giây) hoặc điều khiển ổn định tần số/điện áp lưới (chỉ mô phỏng bước thời gian $\Delta t = 1$ giờ).
   - Không áp dụng trực tiếp khi biểu giá, công suất PV lắp đặt hoặc dung lượng pin thay đổi mạnh mà chưa kiểm định lại hoặc tái huấn luyện.
 
+### 2.1. Chiến lược điều độ (Control strategy)
+- **Cốt lõi**: arbitrage theo TOU — sạc khi giá thấp, xả khi giá cao, ưu tiên tự dùng PV; `sell = 0` nên không có doanh thu bán ngược lưới.
+- **Giá 2019 (QĐ 648)**: thấp điểm 1.361; bình thường 2.442; cao điểm 4.251 đ/kWh. Chênh lệch `4.251 − 1.361 = 2.890 đ/kWh`, lớn hơn hao mòn `500 đ/kWh` và tổn hao hiệu suất.
+- **Rule baseline** (`src/baselines.py`): (i) PV thừa → sạc; (ii) giá ≥ `hi` → xả; (iii) giá ≤ `lo` → sạc từ lưới; (iv) còn lại → giữ pin. Với QĐ 648, `lo = (1361 + 2442)/2 ≈ 1.902` và `hi = (2442 + 4251)/2 ≈ 3.347` đ/kWh.
+- **Ràng buộc vật lý**: `E = 300 kWh`, `P = 100 kW`, SoC 30–270 kWh, `ηc = ηd = 0.95`, `κ = 500 đ/kWh`, `sell = 0`; cuối episode dùng `v_term = mean(price)` để định giá năng lượng còn lại.
+- **PPO/SAC** không được viết sẵn luật; chúng học ánh xạ `obs → action` từ reward. Vì vậy cùng một cấu trúc phần thưởng có thể cho hành vi tốt hoặc rơi vào nghiệm “xả cạn rồi đứng im” tùy seed.
+- **PPO residual** dùng rule làm prior: `a_env = clip(a_rule + 0.25·a_θ, -1, 1)`. Policy chỉ học phần hiệu chỉnh quanh rule; khi `a_θ = 0`, hành vi trùng khít baseline rule. Cách này tránh được nghiệm xả cạn/đứng im và giữ độ bền của rule.
+- **PPO + BC** học một MLP 64–64 từ các episode rule có nhiễu nhẹ trên tập train, rồi dùng trọng số BC khởi tạo PPO và tinh chỉnh toàn bộ policy bằng reward. BC không dùng dữ liệu test.
+
 ## 3. Dữ liệu huấn luyện & Đánh giá (Training & Evaluation Data)
 - **Phụ tải**: Bộ dữ liệu CU-BEMS (tòa nhà văn phòng tại Bangkok, Thái Lan; 1 phút được làm sạch và tổng hợp theo giờ trong `clean_cubems.py`).
 - **Thời tiết**: Dữ liệu tái phân tích theo giờ từ Open-Meteo Historical Weather API (2017–2019, 3 năm).
@@ -42,13 +51,15 @@
 
 ## 4. Siêu tham số & Quy trình huấn luyện
 - **Số hạt giống**: $\ge 5$ hạt giống độc lập (`seed = 0, 1, 2, 3, 4`).
-- **Đường cong học**: mỗi seed được ghi qua `stable_baselines3.common.monitor.Monitor` tại `results/monitors/{algo}_seed{s}.monitor.csv`. Lưu ý cột `l` là **độ dài episode** (`168`), không phải bước tích lũy; `scripts/plot_learning.py` dùng `episode_index × 168 / 1000` làm trục x (nghìn bước) cho cả ba tác tử, kèm 4 đường thưởng tham chiếu của no_battery/rule/MPC/LP trên cùng tập train. Số episode đầy đủ: custom/PPO ~1786 episode/seed (300k bước), SAC ~893 episode/seed (150k bước). Diễn giải số học cuối cùng được cập nhật sau bản full.
+- **Đường cong học**: mỗi seed được ghi qua `stable_baselines3.common.monitor.Monitor` tại `results/monitors/{algo}_seed{s}.monitor.csv`. Lưu ý cột `l` là **độ dài episode** (`168`), không phải bước tích lũy; `scripts/plot_learning.py` dùng `episode_index × 168 / 1000` làm trục x (nghìn bước) cho năm tác tử, kèm 4 đường thưởng tham chiếu của no_battery/rule/MPC/LP trên cùng tập train. Số episode đầy đủ: custom/PPO/residual/BC ~1786 episode/seed (300k bước), SAC ~893 episode/seed (150k bước). Diễn giải số học dùng bản full 300k/150k, không dùng các lần chạy rút gọn.
 - **Sửa cài đặt PPO tự cài**: log-prob được tính từ action đã clip (khớp action thi hành và log-prob lúc cập nhật), khởi tạo orthogonal cho actor/critic, chuẩn hóa value target bằng thống kê chạy và denormalize khi bootstrap GAE; test OK 6--8 kiểm chứng ratio bắt đầu bằng 1 và bootstrap truncation đúng. Không thêm đặc trưng `time-to-end` vì hạng tử thế năng `v_term` đã định giá SoC cuối tập.
 - **Quy trình tuning**: `scripts/tune_val.py` sàng 1 seed với 30k bước (PPO/custom) và 20k bước (SAC) trên `train`, chọn cấu hình có `val_adj_cost` nhỏ nhất rồi huấn luyện lại 5 seed đầy đủ. Chi tiết: `results/val_tuning.csv`, `results/best_configs.json`.
 - **Siêu tham số (đã tuning nhẹ trên `val`, dùng đúng cấu hình tốt nhất)**:
   - `PPO-SB3`: `n_steps=2048`, `batch_size=256`, `n_epochs=10`, `gamma=0.99`, `gae_lambda=0.95`, `clip_range=0.2`, `ent_coef=0.0`, `total_timesteps=300,000`.
-  - `SAC-SB3`: `learning_rate=1e-4`, `buffer_size=200,000`, `batch_size=256`, `gamma=0.99`, `train_freq=1`, `gradient_steps=1`, `total_timesteps=150,000` (tức 150k lần cập nhật gradient; `val_adj_cost = 5,5279e8`, tốt nhất trong grid).
+  - `SAC-SB3`: `learning_rate=1e-4`, `buffer_size=200,000`, `batch_size=256`, `gamma=0.99`, `train_freq=1`, `gradient_steps=1`, `total_timesteps=150,000` (tức 150k lần cập nhật gradient; trong grid tuning 20k cấu hình này có `val_adj_cost = 5,5279e8`, tốt nhất; đánh giá cuối 150k trên `val` là `5,5114e8`).
   - `PPO-Custom (Phần A)`: MLP 64–64 Tanh (khởi tạo orthogonal), `log_std` khởi tạo $-0.5$, `n_steps=2048`, `batch_size=256`, `n_epochs=10`, `gamma=0.99`, `gae_lambda=0.95`, `clip_range=0.2`, `vf_coef=0.5`, `ent_coef=0.01`, `lr=3e-4`, value target chuẩn hóa bằng thống kê chạy, `total_timesteps=300,000`.
+  - `PPO-Residual`: PPO/SB3 như trên, action là residual quanh rule, `α=0.25`, action head khởi tạo 0 và `log_std=-1.0`; `total_timesteps=300,000`.
+  - `PPO+BC`: BC MLP 64–64 Tanh, 400 episode × 168 giờ rule có nhiễu chuẩn 0,05, 40 epoch, `val_mse≈2,55e-3`, `val_adj_cost≈5,466e8` (saving `0,690`); sau đó PPO/SB3 tinh chỉnh 300.000 bước với `log_std` khởi tạo $-1.0$.
   - **Caveat tuning**: `ent_coef=0.01` chỉ hơn `0.0` khoảng `0,04%` ở 30k bước trên `val`, nhưng ở 300k bước làm custom PPO dao động mạnh (`clip_fraction` 0,49--0,66, 3/5 seed kết thúc ở biên SoC) và kém bản cũ. Đây là bằng chứng tuning ngắn hạn không chuyển sang được ngân sách dài; phân tích chi tiết ở mục Kết quả.
 
 ## 5. Kết quả định lượng (Quantitative Analyses)
@@ -59,21 +70,24 @@
 | Không pin (`no_battery`) | $4.869\times10^8$ | `0.000` | 0.962 | 0.0 |
 | Quy tắc kinh nghiệm (`rule`) | $4.530\times10^8$ | 0.882 | 0.981 | 75.0 |
 | MPC dự báo (`mpc_forecast`) | $4.564\times10^8$ | 0.794 | 0.949 | 80.1 |
-| PPO tự cài (100k bước) | $(4.839 \pm 0.045)\times10^8$ | $0.079 \pm 0.116$ | $0.963 \pm 0.003$ | $13.4 \pm 15.3$ |
-| PPO/SB3 (100k bước) | $(4.757 \pm 0.161)\times10^8$ | $0.291 \pm 0.420$ | $0.959 \pm 0.003$ | $28.1 \pm 39.1$ |
-| SAC/SB3 (50k bước, `train_freq=4`) | $(4.673 \pm 0.127)\times10^8$ | $0.511 \pm 0.330$ | $0.945 \pm 0.013$ | $70.0 \pm 25.3$ |
+| PPO tự cài (300k bước) | $(4.954 \pm 0.241)\times10^8$ | $-0.223 \pm 0.629$ | $0.937 \pm 0.030$ | $45.7 \pm 30.7$ |
+| PPO/SB3 (300k bước) | $(4.744 \pm 0.171)\times10^8$ | $0.326 \pm 0.447$ | $0.953 \pm 0.009$ | $33.1 \pm 42.0$ |
+| SAC/SB3 (150k bước, `train_freq=1`) | $(4.629 \pm 0.054)\times10^8$ | $0.626 \pm 0.140$ | $0.946 \pm 0.003$ | $81.9 \pm 9.9$ |
+| PPO residual (300k bước) | $(4.540 \pm 0.015)\times10^8$ | $0.857 \pm 0.040$ | $0.966 \pm 0.007$ | $79.5 \pm 2.2$ |
+| PPO + BC (300k bước) | $(4.554 \pm 0.016)\times10^8$ | $0.821 \pm 0.041$ | $0.947 \pm 0.011$ | $80.6 \pm 4.2$ |
 | Quy hoạch tuyến tính (`lp_oracle`) | $4.485\times10^8$ | `1.000` | 1.000 | 79.9 |
 
-> **Chú thích chỉ số/ngân sách**: Bảng dùng `adj_cost = cost − v_term·(SoC_cuối − SoC_đầu)`. `run_baselines.py` in cả `cost` và `adj_cost`; ví dụ rule `cost = 4.532e8` nhưng `adj_cost = 4.530e8`, MPC `4.566e8 / 4.564e8`, LP `4.487e8 / 4.485e8`. Mọi `saving_ratio_vs_LP` đều dùng `adj_cost`. Ba tác tử RL **không cùng ngân sách**: SAC 50k bước + 1 gradient/4 bước, hai PPO 100k bước; thứ hạng chỉ mang tính tham khảo. Chi tiết đầy đủ: `results/baselines_metrics.csv`.
+> **Chú thích chỉ số/ngân sách**: Bảng dùng `adj_cost = cost − v_term·(SoC_cuối − SoC_đầu)`. `run_baselines.py` in cả `cost` và `adj_cost`; ví dụ rule `cost = 4.532e8` nhưng `adj_cost = 4.530e8`, MPC `4.566e8 / 4.564e8`, LP `4.487e8 / 4.485e8`. Mọi `saving_ratio_vs_LP` đều dùng `adj_cost`. Custom/PPO/residual/BC dùng 300k bước tương tác, SAC 150k bước; **không cùng số gradient**: SAC cập nhật 1 gradient mỗi bước (150k lần), PPO cập nhật theo batch 2.048 bước. Chi tiết đầy đủ: `results/baselines_metrics.csv`.
 
-> **Nhận xét ngắn**: Với ngân sách huấn luyện hạn chế và **chưa tuning**, các tác tử RL có độ phân tán rất lớn giữa các seed; một số seed gần như không dùng pin (`saving_ratio_vs_LP \approx 0` hoặc âm nhỏ do hao mòn). SAC ổn định hơn nhưng vẫn thua quy tắc/MPC. Đường cong học (`report/figures/learning_curves.png`) cho thấy thưởng còn tăng ở cuối huấn luyện nhưng chưa plateau; không nên đọc giá trị trung bình như kết quả đã hội tụ.
+> **Nhận xét ngắn**: Với ngân sách hạn chế và tuning nhẹ trên `val`, các tác tử học từ đầu vẫn có độ phân tán lớn giữa các seed. PPO tự cài trung bình còn tệ hơn không pin (`adj_cost` $4.954\times10^8$) vì 3/5 seed kết thúc ở biên SoC; PPO/SB3 có 2/5 seed gần như không dùng pin. SAC ổn định hơn (trung bình $4.629\times10^8$, median $4.610\times10^8$) nhưng vẫn thua quy tắc. **PPO residual** là tác tử RL tốt nhất: trung bình $4.540\times10^8$, median $4.534\times10^8$, saving $0.857$; chỉ cao hơn rule $0.2\%$ và tốt hơn MPC dự báo ($4.564\times10^8$), nhưng seed 3 vẫn kém rule ($4.567$ so với $4.530$). **PPO + BC** đạt $4.554\times10^8$ (saving $0.821$). Hai biến thể này dùng rule làm prior nên tránh được nghiệm xả cạn/đứng im; residual chỉ học phần hiệu chỉnh, BC học từ episode rule rồi PPO tinh chỉnh. Đường cong học (`report/figures/learning_curves.png`) cho thấy thưởng còn tăng ở cuối huấn luyện nhưng chưa plateau; không nên đọc giá trị trung bình như kết quả đã hội tụ.
 
 ### Độ bền (Robustness)
-- **Khi sai số dự báo bức xạ thay đổi** ($\sigma \in \{0, 0.1, 0.15, 0.2, 0.3\}$): giữ policy cố định, chỉ dựng lại `pv_hat`; chi phí của PPO/SAC/custom PPO đổi $<0.1\%$ (xem `results/robustness.csv`, `scenario = sigma=...`). MPC dự báo là phương pháp nhạy nhất: tỷ lệ tiết kiệm giảm $0.819 \to 0.750$ khi $\sigma: 0 \to 0.3$; quy tắc và LP oracle không đổi.
-- **Khi biểu giá điện thay đổi**: đánh giá zero-shot với QĐ 2892/QĐ-BCT + khung QĐ 963/QĐ-BCT (01/11/2026); chi phí tuyệt đối tăng $\approx 27\%$ cho mọi tác tử (`no_battery` $4.869\to6.174\times10^8$ đ, `lp_oracle` $4.485\to5.710\times10^8$ đ). Tỷ lệ tiết kiệm tương đối của RL vẫn tương đương (SAC $0.511\to0.497$, PPO $0.291\to0.312$), nhưng quy tắc giảm $0.882\to0.769$ và MPC tăng $0.794\to0.909$. Cần huấn luyện/tinh chỉnh lại trước khi triển khai với giá mới. Chi tiết: `results/robustness.csv`, `scenario = tariff_2026_zero_shot`.
+- **Khi sai số dự báo bức xạ thay đổi** ($\sigma \in \{0, 0.1, 0.15, 0.2, 0.3\}$): giữ policy cố định, chỉ dựng lại `pv_hat`; chi phí của PPO/SAC/custom PPO đổi dưới $0{,}4\%$ (xem `results/robustness.csv`, `scenario = sigma=...`). Residual PPO và PPO + BC gần như bất biến vì hành vi cơ sở rule dùng phụ tải/PV hiện tại, không dùng `pv_hat`; đây là lợi thế độ bền nhưng cũng là giới hạn về khai thác dự báo. MPC dự báo là phương pháp nhạy nhất: tỷ lệ tiết kiệm giảm $0.819 \to 0.750$ khi $\sigma: 0 \to 0.3$; quy tắc và LP oracle không đổi. Các cột $\sigma$ dựng lại `pv_hat` trên riêng tập test nên không trùng khít bảng chính (dựng trên toàn chuỗi); chỉ so sánh xu hướng tương đối.
+- **Khi biểu giá điện thay đổi**: đánh giá zero-shot với QĐ 2892/QĐ-BCT + khung QĐ 963/QĐ-BCT (01/11/2026); chi phí tuyệt đối tăng $\approx 26{,}8\%$ cho mọi tác tử (`no_battery` $4.869\to6.174\times10^8$ đ, `lp_oracle` $4.485\to5.710\times10^8$ đ). Dưới giá 2026: rule $5.817\times10^8$ đ (saving $0.769$), MPC $5.752\times10^8$ đ ($0.909$), residual PPO $5.822\times10^8$ đ ($0.759$), PPO + BC $5.812\times10^8$ đ ($0.780$), SAC $5.886\times10^8$ đ ($0.621$). Residual/BC vẫn là RL tốt nhất nhưng MPC vượt lên; cần huấn luyện/tinh chỉnh lại trước khi triển khai với giá mới. Chi tiết: `results/robustness.csv`, `scenario = tariff_2026_zero_shot`.
 
 ## 6. Giới hạn & Rủi ro đạo đức (Limitations & Ethical Considerations)
 - Dữ liệu thời tiết từ Open-Meteo là dữ liệu tái phân tích, có thể sai lệch so với cảm biến đo bức xạ tại chỗ; sản lượng PV chuẩn dùng mô hình vật lý vì chưa có số liệu biến tần thực tế.
 - Phụ tải CU-BEMS là của tòa nhà trường đại học ở Bangkok (Thái Lan), không phải tòa nhà kinh doanh; đề tài **giả định chuyển bối cảnh** sang khách hàng kinh doanh ≥ 22 kV để có biểu giá TOU (phụ tải TB ~107 kW, max ~287 kW, ~75 MWh/tháng — lớn hơn nhiều ngưỡng 2.000 kWh/tháng của TT 16/2014). Kết quả không thể hiểu là chi phí thực tế của tòa nhà gốc.
 - Tập huấn luyện kết thúc 13/05/2019 (chủ yếu giá QĐ 4495), tập kiểm định/kiểm tra nằm hoàn toàn dưới giá QĐ 648; độ lệch này được tận dụng như một kịch bản độ bền biểu giá nhưng cần nêu rõ khi báo cáo.
+- Residual/BC dùng rule làm prior dựa trên phụ tải và PV **hiện tại**, không dùng dự báo tương lai. Vì vậy kết quả chứng minh hiệu quả của việc kết hợp rule với RL, không chứng minh policy khai thác tốt tín hiệu dự báo; muốn đánh giá khai thác dự báo cần thiết kế observation/rule prior khác.
 - Không có dữ liệu cá nhân trong bộ phụ tải tòa nhà công cộng.

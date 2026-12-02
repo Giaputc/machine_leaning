@@ -30,25 +30,36 @@ python scripts/make_datasheet.py
 Write-Host "=== 6. Chạy các chuẩn so sánh (No-Battery, Rule, MPC, LP Oracle) ==="
 python scripts/run_baselines.py --data data/processed/hourly.csv | Tee-Object -FilePath results/result_baselines.txt
 
-Write-Host "=== 7. Chẩn đoán chi phí theo seed (trước khi huấn luyện lại) ==="
-python scripts/diagnose_policy.py
-
-Write-Host "=== 8. Tuning nhẹ trên validation ==="
+Write-Host "=== 7. Tuning nhẹ trên validation ==="
 python scripts/tune_val.py | Tee-Object -FilePath results/result_tuning.txt
 
-Write-Host "=== 9. Huấn luyện PPO tự cài, PPO/SAC SB3 (5 hạt giống, cấu hình tune được) ==="
+Write-Host "=== 8. Huấn luyện PPO tự cài, PPO/SAC SB3 (5 hạt giống, cấu hình tune được) ==="
 # SAC dùng lr=1e-4, train_freq=1 (tốt nhất trên val) -> 150k gradient steps, chạy lâu hơn.
 python scripts/train_sb3.py --algo custom_ppo --steps 300000 --seeds 5 --data data/processed/hourly.csv | Tee-Object -FilePath results/result_custom_ppo.txt
 python scripts/train_sb3.py --algo ppo --steps 300000 --seeds 5 --data data/processed/hourly.csv | Tee-Object -FilePath results/result_ppo.txt
 python scripts/train_sb3.py --algo sac --steps 150000 --seeds 5 --data data/processed/hourly.csv | Tee-Object -FilePath results/result_sac.txt
 
-Write-Host "=== 10. Tầm quan trọng của pv_hat/load_hat ==="
+Write-Host "=== 9. Behavior cloning từ rule + hai biến thể residual/BC ==="
+python scripts/behavior_clone.py --episodes 400 --epochs 40 --noise 0.05 | Tee-Object -FilePath results/result_bc.txt
+python scripts/train_sb3.py --algo residual_ppo --steps 300000 --seeds 5 --data data/processed/hourly.csv | Tee-Object -FilePath results/result_residual_ppo.txt
+python scripts/train_sb3.py --algo bc_ppo --steps 300000 --seeds 5 --data data/processed/hourly.csv | Tee-Object -FilePath results/result_bc_ppo.txt
+
+Write-Host "=== 10. Chẩn đoán chi phí theo seed (tách energy/deg/phạt SoC cuối) ==="
+python scripts/diagnose_policy.py
+
+Write-Host "=== 11. Tầm quan trọng của pv_hat/load_hat ==="
 python scripts/run_importance.py
 
-Write-Host "=== 11. Độ bền dự báo PV/load_hat và biểu giá (D.5) ==="
+Write-Host "=== 12. Độ bền dự báo PV/load_hat và biểu giá (D.5) ==="
 python scripts/run_robustness.py --data data/processed/hourly.csv --sigmas 0,0.1,0.15,0.2,0.3 --tariff-change
 
-Write-Host "=== 12. Đường cong học (kèm đường tham chiếu) ==="
+Write-Host "=== 13. Đường cong học (kèm đường tham chiếu) ==="
 python scripts/plot_learning.py
+
+Write-Host "=== 14. Sinh bảng tổng hợp ==="
+python scripts/make_summary_tables.py > results/summary_tables.txt
+
+Write-Host "=== 15. Kiểm thử cuối ==="
+python tests/test_pipeline.py
 
 Write-Host "=== Hoàn tất pipeline chính ==="

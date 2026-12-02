@@ -30,6 +30,7 @@ from scripts import build_dataset as bd
 from src import baselines, battery as bat
 from src.config import Battery
 from src.env import BatteryPVEnv
+from src.residual import RuleResidualEnv
 
 # Kinh doanh khac, trung ap > 1 kV, chua VAT (QĐ 2892/QĐ-BCT, 01/11/2026)
 CURRENT_PRICE = dict(normal=2829.0, offpeak=1577.0, peak=4924.0)
@@ -71,13 +72,16 @@ def load_model(algo: str, seed: int, df, b):
         model = CustomPPO(BatteryPVEnv(df, b), seed=seed).load(path)
     else:
         from stable_baselines3 import PPO, SAC
-        model = PPO.load(path) if algo == "ppo" else SAC.load(path)
+        model = SAC.load(path) if algo == "sac" else PPO.load(path)
     return model, path
 
 
-def rollout_detailed(model, te, b: Battery):
+def rollout_detailed(model, te, b: Battery, residual: bool = False,
+                     residual_alpha: float = 0.25):
     """Trả về p, SoC trước/sau mỗi bước để tách chi phí theo từng tuần."""
     env = BatteryPVEnv(te, b, ep_len=len(te))
+    if residual:
+        env = RuleResidualEnv(env, alpha=residual_alpha)
     obs, _ = env.reset(options={"start": 0, "length": len(te)})
     ps, s_before, s_after = [], [], []
     done = False
@@ -120,8 +124,10 @@ def weekly_metrics(te, p, s_before, s_after, b: Battery, v: float):
     return pd.DataFrame(out)
 
 
-def evaluate_model(model, te, b: Battery, week_ref=None):
-    p, sb, sa = rollout_detailed(model, te, b)
+def evaluate_model(model, te, b: Battery, week_ref=None, residual: bool = False,
+                   residual_alpha: float = 0.25):
+    p, sb, sa = rollout_detailed(model, te, b, residual=residual,
+                                 residual_alpha=residual_alpha)
     m = baselines.metrics(te, p, sa[-1], b, baselines.v_term_of(te))
     wk = weekly_metrics(te, p, sb, sa, b, baselines.v_term_of(te))
     if week_ref is not None:
@@ -143,11 +149,12 @@ def boot_ci(x, n=2000, seed=0):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/processed/hourly.csv")
-    ap.add_argument("--algs", default="ppo,sac,custom_ppo")
+    ap.add_argument("--algs", default="ppo,sac,custom_ppo,residual_ppo,bc_ppo")
     ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--sigmas", default="0,0.1,0.15,0.2,0.3")
     ap.add_argument("--load-sigmas", default="0,0.05,0.1,0.2")
     ap.add_argument("--tariff-change", action="store_true")
+    ap.add_argument("--residual-alpha", type=float, default=0.25)
     ap.add_argument("--boot", type=int, default=2000)
     a = ap.parse_args()
 
@@ -201,7 +208,11 @@ def main():
                 if model is None:
                     print("bo qua (chua co model):", path)
                     continue
-                r, wk = evaluate_model(model, te_s, b, week_ref)
+                r, wk = evaluate_model(
+                    model, te_s, b, week_ref,
+                    residual=(algo == "residual_ppo"),
+                    residual_alpha=a.residual_alpha,
+                )
                 r.update(scenario=name, algo=algo, seed=seed,
                          saving_ratio_vs_LP=(base_cost - r["adj_cost"]) / max(base_cost - orc, 1e-9))
                 rows.append(r)

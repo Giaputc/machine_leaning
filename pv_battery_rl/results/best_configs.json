@@ -1,0 +1,26 @@
+{
+  "custom_ppo": {
+    "algo": "custom_ppo",
+    "steps": 30000,
+    "val_adj_cost": 541575904.3336657,
+    "val_saving_vs_nobat": 0.054652144018729684,
+    "clip_range": 0.2,
+    "ent_coef": 0.01
+  },
+  "ppo": {
+    "algo": "ppo",
+    "steps": 30000,
+    "val_adj_cost": 572969113.4034414,
+    "val_saving_vs_nobat": -0.00014627416975728776,
+    "clip_range": 0.2,
+    "ent_coef": 0.0
+  },
+  "sac": {
+    "algo": "sac",
+    "steps": 20000,
+    "val_adj_cost": 552788112.690221,
+    "val_saving_vs_nobat": 0.03508067297308576,
+    "learning_rate": 0.0001,
+    "train_freq": 1
+  }
+}

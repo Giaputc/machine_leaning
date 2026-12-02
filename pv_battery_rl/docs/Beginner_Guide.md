@@ -76,6 +76,43 @@ Vì sao không phải lúc nào cũng xả pin?
 
 Nên bài toán là một bài **cân bằng**, không phải “cứ xả là tốt”.
 
+### 3.1. Chiến thuật cụ thể đang dùng
+
+Chiến thuật cốt lõi là **chênh lệch giá TOU**: mua điện lúc rẻ, dùng pin thay cho điện lưới lúc đắt. Với dữ liệu 2019 (QĐ 648):
+
+| Khung | Giá | Giờ |
+|---|---:|---|
+| Thấp điểm | 1.361 đ/kWh | 22h–04h |
+| Bình thường | 2.442 đ/kWh | còn lại |
+| Cao điểm | 4.251 đ/kWh | 09h30–11h30, 17h–20h (T2–T7) |
+
+Chênh lệch mua–dùng là `4.251 − 1.361 = 2.890 đ/kWh`; trừ hao mòn `500 đ/kWh` và tổn hao hiệu suất ~5% vẫn còn lãi. Đó là “động cơ” kinh tế của toàn bộ bài toán.
+
+Quy tắc kinh nghiệm trong `src/baselines.py` dùng bốn nhánh, với hai ngưỡng tự tính từ giá:
+
+- `lo = (giá nhỏ nhất + giá trung vị) / 2 ≈ 1.902 đ/kWh`
+- `hi = (giá trung vị + giá lớn nhất) / 2 ≈ 3.347 đ/kWh`
+
+| Tình huống mỗi giờ | Hành động |
+|---|---|
+| PV thừa (`load < pv`) | Sạc từ PV trước, vì bán lên lưới có `sell = 0` |
+| Giá ≥ `hi` | Xả pin thay điện lưới đắt |
+| Giá ≤ `lo` | Sạc từ lưới lúc rẻ |
+| Giá ở giữa | Không làm gì, giữ pin cho cao điểm sau |
+
+Vì giờ 9 và 11 có nửa giờ bình thường + nửa giờ cao điểm, giá trung bình đúng bằng `hi ≈ 3.347`, nên quy tắc tự động xả ở 9h, 10h, 11h và 17h–19h.
+
+Các “phanh” không được bỏ qua:
+
+- Pin `300 kWh`, công suất tối đa `100 kW`.
+- SoC chỉ chạy trong `30–270 kWh` (10%–90%).
+- Hiệu suất sạc/xả `0,95`.
+- Hao mòn `500 đ` mỗi kWh thông qua.
+- Cuối tập, năng lượng còn lại được định giá bằng `v_term = giá trung bình`, nên xả cạn pin sẽ bị trừ điểm.
+- Không có doanh thu bán điện (`sell = 0`), nên tự dùng PV luôn tốt hơn đẩy lên lưới.
+
+Nói cách khác: không phải “cứ xả là lời”, mà phải **xả đúng giờ, đúng lượng, chừa pin cho cao điểm sau**. PPO/SAC không được viết sẵn bốn nhánh này; chúng chỉ nhìn `obs` và học từ phần thưởng. Vì vậy có seed học được một phần, có seed rơi vào “xả cạn rồi đứng im” — đó là nội dung mục 8.
+
 ---
 
 ## 4. Tác tử “nhìn thấy” gì?
@@ -195,6 +232,26 @@ Thay vì dùng huấn luyện viên có sẵn trong thư viện (`stable-baselin
 | Sửa lỗi | Dễ ổn định | Cần nhiều bước hơn |
 | Ở đề tài này | Có 2 seed dừng ở nghiệm “không dùng pin” | Ổn định hơn nhưng vẫn chưa thắng quy tắc |
 
+### 7.8. Residual và behavior cloning — “học viên đứng cạnh huấn luyện viên”
+
+Hai cách này xuất phát từ một quan sát: **quy tắc kinh nghiệm đã rất mạnh** (saving 0,882), còn RL học từ đầu dễ rơi vào hành vi xả cạn pin. Thay vì bắt RL học lại từ số 0, ta cho nó một “người thầy”.
+
+- **PPO residual**: mỗi giờ, rule đưa ra lệnh cơ sở `a_rule`. RL chỉ học một **phần chỉnh nhỏ** `a_θ`, rồi cộng lại:
+  `a_env = clip(a_rule + 0,25·a_θ, -1, 1)`.
+  Giống như tài xế mới chạy theo lộ trình có sẵn, nhưng được phép đánh lái nhẹ khi thấy đường trống. Nếu RL chưa học được gì (`a_θ = 0`), xe vẫn đi đúng lộ trình rule.
+- **PPO + BC**: behavior cloning là “học bằng cách bắt chước”. Ta cho policy xem 400 episode rule trên tập train (có thêm nhiễu nhẹ để thấy nhiều trạng thái), dạy nó bắt chước `obs → a_rule`, rồi dùng PPO tinh chỉnh tiếp. Giống như học viên lái theo video của huấn luyện viên trước, sau đó mới tự lái và điều chỉnh.
+
+Kết quả trên test:
+
+| Biến thể | `adj_cost` | Saving/LP |
+|---|---:|---:|
+| Rule (thầy) | 4,530e8 | 0,882 |
+| **PPO residual** | **4,540e8** | **0,857** |
+| PPO + BC | 4,554e8 | 0,821 |
+| MPC dự báo | 4,564e8 | 0,794 |
+
+Residual gần như bắt kịp rule và vượt MPC dự báo, trong khi vẫn là một policy RL. Đổi lại, vì rule cơ sở dùng phụ tải/PV **hiện tại**, residual và BC ít phụ thuộc vào dự báo tương lai — rất bền khi dự báo nhiễu, nhưng không chứng minh được việc “khai thác dự báo”.
+
 ---
 
 ## 8. Vì sao có seed “pin gần như không dùng”?
@@ -263,7 +320,7 @@ Khởi tạo mạng bằng cách đơn giản có thể làm các nơ-ron giốn
 
 ### Không thêm “time-to-end”
 
-Bạn đã quyết định **không** thêm đặc trưng “còn bao nhiêu giờ nữa” vào observations, vì hạng tử thế năng `v_term` đã định giá năng lượng cuối tập. Thêm đặc trưng đó sẽ bắt huấn luyện lại cả 3 tác tử và làm lệch kết quả độ bền. Mình tuân thủ.
+Bạn đã quyết định **không** thêm đặc trưng “còn bao nhiêu giờ nữa” vào observations, vì hạng tử thế năng `v_term` đã định giá năng lượng cuối tập. Thêm đặc trưng đó sẽ bắt huấn luyện lại cả 5 tác tử và làm lệch kết quả độ bền. Mình tuân thủ.
 
 ---
 
@@ -306,7 +363,7 @@ Mình làm tương tự:
 - **Permutation**: xáo trộn ngẫu nhiên cột `pv_hat` hoặc `load_hat`.
 - **Masking**: thay cột đó bằng giá trị trung bình.
 
-Nếu hành động hoặc chi phí đổi rõ, tín hiệu đó có ích. Nếu không đổi, tác tử có thể đang bỏ qua nó.
+Nếu hành động hoặc chi phí đổi rõ, tín hiệu đó có ích. Nếu không đổi, tác tử có thể đang bỏ qua nó. Với residual/BC, kết quả gần như không đổi là **dự kiến** vì rule cơ sở dùng phụ tải/PV hiện tại; đây là độ bền có chủ đích, không phải bằng chứng policy khai thác tốt dự báo.
 
 ---
 
@@ -320,6 +377,9 @@ python scripts/tune_val.py
 python scripts/train_sb3.py --algo custom_ppo --steps 300000 --seeds 5
 python scripts/train_sb3.py --algo ppo --steps 300000 --seeds 5
 python scripts/train_sb3.py --algo sac --steps 150000 --seeds 5
+python scripts/behavior_clone.py --episodes 400 --epochs 40 --noise 0.05
+python scripts/train_sb3.py --algo residual_ppo --steps 300000 --seeds 5
+python scripts/train_sb3.py --algo bc_ppo --steps 300000 --seeds 5
 python scripts/run_baselines.py
 python scripts/diagnose_policy.py
 python scripts/run_importance.py

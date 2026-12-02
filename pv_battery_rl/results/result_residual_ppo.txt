@@ -1,0 +1,24 @@
+seed 0: test adj_cost=4.539e+08  saving/LP=0.860
+seed 1: test adj_cost=4.53e+08  saving/LP=0.882
+seed 2: test adj_cost=4.534e+08  saving/LP=0.874
+seed 3: test adj_cost=4.567e+08  saving/LP=0.787
+seed 4: test adj_cost=4.531e+08  saving/LP=0.881
+
+RL RESIDUAL_PPO (mean ± std):
+                            mean           std
+cost                4.541804e+08  1.530022e+06
+energy_cost         4.303187e+08  1.265194e+06
+deg_cost            2.386169e+07  6.678161e+05
+adj_cost            4.540190e+08  1.525923e+06
+self_consumption    9.663801e-01  6.881532e-03
+cycles              7.953898e+01  2.226054e+00
+saving_ratio_vs_LP  8.566981e-01  3.977409e-02
+val_adj_cost        5.419203e+08  1.248425e+06
+
+Chuẩn:
+                      cost   energy_cost      adj_cost  self_consumption     cycles  saving_ratio_vs_LP
+no_battery    4.868860e+08  4.868860e+08  4.868860e+08          0.961683   0.000000            0.000000
+rule          4.532169e+08  4.307103e+08  4.530421e+08          0.980983  75.021989            0.882161
+mpc_forecast  4.566054e+08  4.325859e+08  4.564307e+08          0.949497  80.065284            0.793837
+mpc_perfect   4.487000e+08  4.247099e+08  4.485252e+08          1.000000  79.967215            0.999897
+lp_oracle     4.486961e+08  4.247407e+08  4.485213e+08          1.000000  79.851226            1.000000

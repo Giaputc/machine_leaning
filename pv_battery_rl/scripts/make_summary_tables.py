@@ -25,7 +25,9 @@ def main():
         print(f"{label} & {r['adj_cost']/1e8:.3f} & {r['saving_ratio_vs_LP']:.3f} "
               f"& {r['self_consumption']:.3f} & {r['cycles']:.1f} \\\\")
     for algo, label, steps in [("custom_ppo", "PPO tự cài", "300k"),
-                               ("ppo", "PPO/SB3", "300k"), ("sac", "SAC/SB3", "150k")]:
+                               ("ppo", "PPO/SB3", "300k"), ("sac", "SAC/SB3", "150k"),
+                               ("residual_ppo", "PPO residual (rule prior)", "300k"),
+                               ("bc_ppo", "PPO + BC", "300k")]:
         d = pd.read_csv(f"results/{algo}_metrics.csv", index_col=0)
         print(f"{label} ({steps} bước) & "
               f"{fmt_cell(d['adj_cost'].mean(), d['adj_cost'].std(ddof=1))} & "
@@ -38,7 +40,7 @@ def main():
         r = ref.loc[name]
         print(f"| `{name}` | ${r['adj_cost']:.3e}$ | {r['saving_ratio_vs_LP']:.3f} | "
               f"{r['self_consumption']:.3f} | {r['cycles']:.1f} |")
-    for algo in ("custom_ppo", "ppo", "sac"):
+    for algo in ("custom_ppo", "ppo", "sac", "residual_ppo", "bc_ppo"):
         d = pd.read_csv(f"results/{algo}_metrics.csv", index_col=0)
         print(f"| `{algo}` | $({d['adj_cost'].mean():.3e} \\pm {d['adj_cost'].std(ddof=1):.3e})$ | "
               f"${d['saving_ratio_vs_LP'].mean():.3f} \\pm {d['saving_ratio_vs_LP'].std(ddof=1):.3f}$ | "

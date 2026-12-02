@@ -27,6 +27,7 @@ from scripts.run_robustness import load_model
 from src import baselines
 from src.config import Battery
 from src.env import BatteryPVEnv
+from src.residual import RuleResidualEnv
 
 
 def perturb(te: pd.DataFrame, target: str, kind: str, seed: int):
@@ -41,8 +42,11 @@ def perturb(te: pd.DataFrame, target: str, kind: str, seed: int):
     return out
 
 
-def act_rollout(model, te, b: Battery):
+def act_rollout(model, te, b: Battery, residual: bool = False,
+                residual_alpha: float = 0.25):
     env = BatteryPVEnv(te, b, ep_len=len(te))
+    if residual:
+        env = RuleResidualEnv(env, alpha=residual_alpha)
     obs, _ = env.reset(options={"start": 0, "length": len(te)})
     acts, ps = [], []
     done = False
@@ -58,8 +62,9 @@ def act_rollout(model, te, b: Battery):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/processed/hourly.csv")
-    ap.add_argument("--algs", default="custom_ppo,ppo,sac")
+    ap.add_argument("--algs", default="custom_ppo,ppo,sac,residual_ppo,bc_ppo")
     ap.add_argument("--seeds", type=int, default=5)
+    ap.add_argument("--residual-alpha", type=float, default=0.25)
     ap.add_argument("--out", default="results/importance.csv")
     a = ap.parse_args()
 
@@ -79,11 +84,14 @@ def main():
             if model is None:
                 print("bo qua (chua co model):", path)
                 continue
-            a0, p0, sf0 = act_rollout(model, te, b)
+            residual = algo == "residual_ppo"
+            a0, p0, sf0 = act_rollout(model, te, b, residual=residual,
+                                      residual_alpha=a.residual_alpha)
             c0 = baselines.metrics(te, p0, sf0, b, v)["adj_cost"]
             for name, target, kind in cases:
                 te_i = te if target is None else perturb(te, target, kind, seed=100 + seed)
-                ai, pi, sfi = act_rollout(model, te_i, b)
+                ai, pi, sfi = act_rollout(model, te_i, b, residual=residual,
+                                          residual_alpha=a.residual_alpha)
                 ci = baselines.metrics(te_i, pi, sfi, b, v)["adj_cost"]
                 d = np.abs(ai - a0)
                 rows.append(dict(

@@ -28,6 +28,7 @@ from scripts.run_robustness import load_model
 from src import baselines
 from src.config import Battery
 from src.env import BatteryPVEnv
+from src.residual import RuleResidualEnv
 
 
 def raw_action_mean(model, algo: str, obs):
@@ -37,7 +38,7 @@ def raw_action_mean(model, algo: str, obs):
     import torch
     ot = torch.as_tensor(np.asarray(obs, dtype=np.float32)).unsqueeze(0)
     with torch.no_grad():
-        if algo == "ppo":
+        if algo in ("ppo", "bc_ppo", "residual_ppo"):
             m = model.policy.get_distribution(ot).distribution.mean
         elif algo == "sac":
             m = model.policy.actor.get_action_dist_params(ot)[0]
@@ -46,9 +47,12 @@ def raw_action_mean(model, algo: str, obs):
     return float(m.detach().cpu().numpy().reshape(-1)[0])
 
 
-def rollout_record(model, algo: str, te, b: Battery, length: int | None = None):
+def rollout_record(model, algo: str, te, b: Battery, length: int | None = None,
+                   residual: bool = False, residual_alpha: float = 0.25):
     length = length or len(te)
     env = BatteryPVEnv(te, b, ep_len=length)
+    if residual:
+        env = RuleResidualEnv(env, alpha=residual_alpha)
     obs, _ = env.reset(options={"start": 0, "length": length})
     ps, raw, applied = [], [], []
     done = False
@@ -85,8 +89,9 @@ def make_row(name: str, seed: int, te, b: Battery, v: float, p, sf,
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/processed/hourly.csv")
-    ap.add_argument("--algs", default="custom_ppo,ppo,sac")
+    ap.add_argument("--algs", default="custom_ppo,ppo,sac,residual_ppo,bc_ppo")
     ap.add_argument("--seeds", type=int, default=5)
+    ap.add_argument("--residual-alpha", type=float, default=0.25)
     ap.add_argument("--out", default="results/diagnose_policy.csv")
     a = ap.parse_args()
 
@@ -108,7 +113,11 @@ def main():
             if model is None:
                 print("bo qua (chua co model):", path)
                 continue
-            p, sf, raw, applied = rollout_record(model, algo, te, b)
+            p, sf, raw, applied = rollout_record(
+                model, algo, te, b,
+                residual=(algo == "residual_ppo"),
+                residual_alpha=a.residual_alpha,
+            )
             rows.append(make_row(algo, seed, te, b, v, p, sf, raw, applied, base=base, orc=orc))
             print(f"{algo:11s} seed {seed}: adj={rows[-1]['adj_cost']:.5g} "
                   f"terminal={rows[-1]['terminal_adj']:+.3g} SoCcuoi={sf:.1f} "

@@ -27,6 +27,7 @@ Sinh tự động ngày 2026-12-01
 - Năm 2018 không điều chỉnh giá; dữ liệu 2018–2019 chỉ trải qua hai chế độ trên (đổi mốc 20/03/2019).
 - **Khung giờ TOU**: Điều 5 Thông tư 16/2014/TT-BCT (TT 25/2018 không sửa Điều 5 theo Văn bản hợp nhất 23/VBHN-BCT/2018): thấp điểm 22h–4h; cao điểm 9h30–11h30 và 17h–20h T2–T7; CN không có cao điểm. Giờ 9 và 11 ngày thường lấy trung bình giá bình thường/cao điểm.
 - Triển khai trong `src/config.py` (`TARIFF_REGIMES`) và `src/tariff.py` (`hourly_price`); cờ `TARIFF_VERIFIED = True`; đối chiếu văn bản ngày 2026-12-01.
+- **Chiến lược điều độ dùng các mức giá này**: rule baseline sạc khi giá ≤ `lo ≈ 1.902`, xả khi giá ≥ `hi ≈ 3.347`, ưu tiên PV thừa; chi tiết ở `docs/MODEL_CARD.md` §2.1 và `docs/Beginner_Guide.md` §3.1. Hai biến thể `residual_ppo` và `bc_ppo` dùng chính rule này làm prior: residual cộng thêm phần hiệu chỉnh học được, BC bắt chước rule trên tập train rồi PPO tinh chỉnh; không dùng test để chọn.
 
 ## 4. PV
 - Không có số liệu biến tần. Sản lượng 'thật' = mô hình vật lý, kWp = 100.0 (hoặc chuỗi PVGIS nếu dùng). Hồi quy học từ bức xạ → công suất.

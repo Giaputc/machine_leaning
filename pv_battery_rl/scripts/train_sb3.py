@@ -21,25 +21,32 @@ from scripts import build_dataset as bd
 from src import baselines
 from src.config import Battery
 from src.env import BatteryPVEnv, rollout
+from src.residual import RuleResidualEnv
 
 warnings.filterwarnings("ignore", message="TARIFF")
 
-def make_env(df, b, ep_len=168, seed=0, log_file=None):
+def make_env(df, b, ep_len=168, seed=0, log_file=None,
+             residual=False, residual_alpha=0.25):
     env = BatteryPVEnv(df, b, ep_len=ep_len, seed=seed)
+    if residual:
+        env = RuleResidualEnv(env, alpha=residual_alpha)
     if log_file is not None:
         os.makedirs(os.path.dirname(log_file) or ".", exist_ok=True)
         env = Monitor(env, filename=log_file)
     return env
 
-def eval_model(model, df, b):
+def eval_model(model, df, b, residual=False, residual_alpha=0.25):
     env = BatteryPVEnv(df, b, ep_len=len(df))
+    if residual:
+        env = RuleResidualEnv(env, alpha=residual_alpha)
     act = lambda o: model.predict(o, deterministic=True)[0]
     p, sf = rollout(env, act, start=0, length=len(df))
     return baselines.metrics(df, p, sf, b, baselines.v_term_of(df))
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--algo", choices=["ppo", "sac", "custom_ppo"], default="ppo")
+    ap.add_argument("--algo", choices=["ppo", "sac", "custom_ppo", "bc_ppo", "residual_ppo"],
+                    default="ppo")
     ap.add_argument("--steps", type=int, default=200_000)
     ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--data", default="data/processed/hourly.csv")
@@ -48,12 +55,24 @@ if __name__ == "__main__":
     ap.add_argument("--config-file", default="results/best_configs.json",
                     help="Cấu hình tốt nhất từ tune_val.py (nếu tồn tại).")
     ap.add_argument("--no-config", action="store_true", help="Bỏ qua file cấu hình.")
+    ap.add_argument("--bc-path", default="results/models/bc_policy.pt",
+                    help="Checkpoint behavior cloning cho --algo bc_ppo.")
+    ap.add_argument("--bc-log-std", type=float, default=-1.0,
+                    help="log_std khi khoi tao PPO tu BC.")
+    ap.add_argument("--residual-alpha", type=float, default=0.25,
+                    help="Bien do residual quanh rule cho --algo residual_ppo.")
+    ap.add_argument("--residual-log-std", type=float, default=-1.0,
+                    help="log_std khi residual_ppo bat dau tu residual=0.")
     a = ap.parse_args()
 
-    cfg = {}
+    all_cfg = {}
     if not a.no_config and os.path.exists(a.config_file):
         with open(a.config_file, encoding="utf-8") as fh:
-            cfg = json.load(fh).get(a.algo, {})
+            all_cfg = json.load(fh)
+    cfg = all_cfg.get(a.algo, {})
+    if a.algo in ("bc_ppo", "residual_ppo") and not cfg:
+        cfg = all_cfg.get("ppo", {})
+    if cfg:
         print("dung cau hinh tune:", a.algo, cfg)
 
     b = Battery()
@@ -69,14 +88,29 @@ if __name__ == "__main__":
     rows = []
     model_dir = "results/models"
     os.makedirs(model_dir, exist_ok=True)
+    residual = a.algo == "residual_ppo"
     for seed in range(a.seeds):
         log_file = f"results/monitors/{a.algo}_seed{seed}.monitor.csv"
-        env = make_env(tr, b, seed=seed, log_file=log_file)
-        if a.algo == "ppo":
+        env = make_env(tr, b, seed=seed, log_file=log_file,
+                       residual=residual, residual_alpha=a.residual_alpha)
+        if a.algo in ("ppo", "bc_ppo", "residual_ppo"):
             model = PPO("MlpPolicy", env, seed=seed, n_steps=2048, batch_size=256, n_epochs=10,
                         gamma=0.99, gae_lambda=0.95, verbose=0,
                         clip_range=cfg.get("clip_range", 0.2),
                         ent_coef=cfg.get("ent_coef", 0.0))
+            if a.algo == "bc_ppo":
+                if not os.path.exists(a.bc_path):
+                    raise FileNotFoundError(
+                        f"Khong thay BC checkpoint {a.bc_path}; chay scripts/behavior_clone.py truoc."
+                    )
+                from scripts.behavior_clone import load_bc_into_ppo
+                load_bc_into_ppo(model, a.bc_path, log_std=a.bc_log_std)
+            elif a.algo == "residual_ppo":
+                import torch
+                with torch.no_grad():
+                    model.policy.action_net.weight.zero_()
+                    model.policy.action_net.bias.zero_()
+                    model.policy.log_std.data.fill_(a.residual_log_std)
         elif a.algo == "sac":
             model = SAC("MlpPolicy", env, seed=seed, buffer_size=200_000,
                         batch_size=256, gamma=0.99, gradient_steps=1, verbose=0,
@@ -89,8 +123,8 @@ if __name__ == "__main__":
                               clip_range=cfg.get("clip_range", 0.2),
                               ent_coef=cfg.get("ent_coef", 0.0))
         model.learn(a.steps)
-        m_val = eval_model(model, va, b)
-        m_te = eval_model(model, te, b)
+        m_val = eval_model(model, va, b, residual=residual, residual_alpha=a.residual_alpha)
+        m_te = eval_model(model, te, b, residual=residual, residual_alpha=a.residual_alpha)
         m_te["saving_ratio_vs_LP"] = (base - m_te["adj_cost"]) / max(base - orc, 1e-9)
         m_te["val_adj_cost"] = m_val["adj_cost"]
         rows.append(m_te)

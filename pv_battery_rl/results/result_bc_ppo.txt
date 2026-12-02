@@ -1,0 +1,24 @@
+seed 0: test adj_cost=4.541e+08  saving/LP=0.854
+seed 1: test adj_cost=4.535e+08  saving/LP=0.870
+seed 2: test adj_cost=4.57e+08  saving/LP=0.780
+seed 3: test adj_cost=4.554e+08  saving/LP=0.821
+seed 4: test adj_cost=4.569e+08  saving/LP=0.781
+
+RL BC_PPO (mean ± std):
+                            mean           std
+cost                4.554562e+08  1.512776e+06
+energy_cost         4.312691e+08  1.849738e+06
+deg_cost            2.418710e+07  1.268814e+06
+adj_cost            4.553808e+08  1.579309e+06
+self_consumption    9.465798e-01  1.140872e-02
+cycles              8.062367e+01  4.229379e+00
+saving_ratio_vs_LP  8.212029e-01  4.116561e-02
+val_adj_cost        5.406370e+08  1.325639e+06
+
+Chuẩn:
+                      cost   energy_cost      adj_cost  self_consumption     cycles  saving_ratio_vs_LP
+no_battery    4.868860e+08  4.868860e+08  4.868860e+08          0.961683   0.000000            0.000000
+rule          4.532169e+08  4.307103e+08  4.530421e+08          0.980983  75.021989            0.882161
+mpc_forecast  4.566054e+08  4.325859e+08  4.564307e+08          0.949497  80.065284            0.793837
+mpc_perfect   4.487000e+08  4.247099e+08  4.485252e+08          1.000000  79.967215            0.999897
+lp_oracle     4.486961e+08  4.247407e+08  4.485213e+08          1.000000  79.851226            1.000000

@@ -52,7 +52,9 @@ def main(out="report/figures/learning_curves.png"):
     refs, rscale = reference_rewards()
     fig, ax = plt.subplots(figsize=(7.6, 4.4))
     xmax = 0.0
-    for algo, color in [("custom_ppo", "#d95f02"), ("ppo", "#1b9e77"), ("sac", "#7570b3")]:
+    for algo, color in [("custom_ppo", "#d95f02"), ("ppo", "#1b9e77"),
+                        ("sac", "#7570b3"), ("bc_ppo", "#e6ab02"),
+                        ("residual_ppo", "#e7298a")]:
         curves = []
         for f in sorted(glob.glob(f"results/monitors/{algo}_seed*.monitor.csv")):
             ep_len, r = series(f)

@@ -1,0 +1,10 @@
+Behavior cloning (rule policy, train only)
+samples=67200  episodes=400  noise=0.05
+val_mse=0.00255377
+val_adj_cost=5.466098e+08
+val_saving_vs_LP=0.689665
+out=results/models/bc_policy.pt
+
+Epoch 40:
+  train_mse=0.00264809
+  val_mse=0.00255377
