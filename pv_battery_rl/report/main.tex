@@ -178,7 +178,7 @@ và ghi thêm $s_{\text{cuối}}$, $|a|$ trung bình, tỷ lệ action thô nằ
 \begin{figure}[H]
 \centering
 \includegraphics[width=0.9\textwidth]{figures/learning_curves.png}
-\caption{Đường cong học trên tập huấn luyện: trục x là số bước thật tính bằng nghìn bước (1 episode $=168$ giờ), làm mượt 20 episode và lấy trung bình $\pm$ 1 độ lệch chuẩn qua 5 hạt giống cho năm tác tử. Bốn đường ngang là thưởng tham chiếu của no\_battery/rule/MPC dự báo/LP oracle trên cùng tập train. Dữ liệu gốc: \texttt{results/monitors/}.}
+\caption{Đường cong học trên tập huấn luyện, gồm hai ô: RL thuần (PPO tự cài, PPO/SB3, SAC/SB3) và biến thể bám rule/prior (PPO+BC, PPO residual). Trục x là số bước thật tính bằng nghìn bước (1 episode $=168$ giờ); mỗi đường là trung bình $\pm$ 1 độ lệch chuẩn sau khi làm mượt 20 episode qua 5 hạt giống. Bốn đường ngang là reward tham chiếu, được tính bằng cách chạy chính sách tất định của no\_battery/rule/MPC dự báo/LP oracle qua chính môi trường huấn luyện (episode 168 giờ, $s_0=150$ kWh, cùng $v_{\text{term}}$, $r_{\text{scale}}$ và hạng tử shaping), rồi lấy trung bình reward mỗi episode. Đường học có nhiễu hành động nên thấp hơn nhẹ. Dữ liệu gốc: \texttt{results/monitors/}.}
 \label{fig:learning}
 \end{figure}
 

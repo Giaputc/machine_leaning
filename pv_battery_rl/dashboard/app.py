@@ -1277,6 +1277,12 @@ def main() -> None:
         st.subheader("Đường cong học")
         if LEARNING_CURVE.exists():
             st.image(str(LEARNING_CURVE), width="stretch")
+            st.caption(
+                "Hai ô: RL thuần (PPO tự cài/PPO/SAC) và biến thể bám rule/prior (PPO+BC/PPO residual). "
+                "Bốn đường ngang là reward trung bình mỗi episode 168 giờ của baseline tất định, "
+                "chạy qua chính môi trường huấn luyện (SoC đầu 150 kWh, cùng v_term/r_scale/shaping) "
+                "trên các cửa sổ tuần của tập train; đường học có nhiễu hành động nên thấp hơn nhẹ."
+            )
         else:
             st.warning("Chưa có `report/figures/learning_curves.png`.")
 

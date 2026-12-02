@@ -2,9 +2,12 @@
 import argparse
 import json
 import os
+import subprocess
 import sys
 import types
 import warnings
+from datetime import datetime, timezone
+
 import numpy as np
 import pandas as pd
 
@@ -24,6 +27,49 @@ from src.env import BatteryPVEnv, rollout
 from src.residual import RuleResidualEnv
 
 warnings.filterwarnings("ignore", message="TARIFF")
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROVENANCE_PATH = os.path.join(ROOT, "results", "provenance.csv")
+
+
+def git_commit_short() -> str:
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=ROOT, text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+    except Exception:
+        return "unknown"
+
+
+def record_provenance(algo: str, seed: int, steps: int, cfg: dict,
+                      monitor_path: str, model_path: str) -> None:
+    """Ghi một dòng/seed vào results/provenance.csv (ghi đè seed cũ)."""
+    columns = [
+        "algo", "seed", "git_commit", "steps", "config",
+        "learning_rate", "train_freq", "monitor_path", "model_path", "run_utc",
+    ]
+    row = {
+        "algo": algo,
+        "seed": seed,
+        "git_commit": git_commit_short(),
+        "steps": steps,
+        "config": json.dumps(cfg, sort_keys=True, ensure_ascii=False) if cfg else "{}",
+        "learning_rate": cfg.get("learning_rate", "default"),
+        "train_freq": cfg.get("train_freq", "default"),
+        "monitor_path": monitor_path,
+        "model_path": model_path,
+        "run_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    if os.path.exists(PROVENANCE_PATH):
+        old = pd.read_csv(PROVENANCE_PATH)
+    else:
+        old = pd.DataFrame(columns=columns)
+    old = old[~((old["algo"] == algo) & (old["seed"] == seed))]
+    updated = pd.concat([old, pd.DataFrame([row])], ignore_index=True)
+    updated = updated[columns]
+    updated.to_csv(PROVENANCE_PATH, index=False)
+
 
 def make_env(df, b, ep_len=168, seed=0, log_file=None,
              residual=False, residual_alpha=0.25):
@@ -129,7 +175,9 @@ if __name__ == "__main__":
         m_te["val_adj_cost"] = m_val["adj_cost"]
         rows.append(m_te)
         ext = "pt" if a.algo == "custom_ppo" else "zip"
-        model.save(os.path.join(model_dir, f"{a.algo}_seed{seed}.{ext}"))
+        model_path = os.path.join(model_dir, f"{a.algo}_seed{seed}.{ext}")
+        model.save(model_path)
+        record_provenance(a.algo, seed, a.steps, cfg, log_file, model_path)
         env.close()
         print(f"seed {seed}: test adj_cost={m_te['adj_cost']:.4g}  saving/LP={m_te['saving_ratio_vs_LP']:.3f}")
 
