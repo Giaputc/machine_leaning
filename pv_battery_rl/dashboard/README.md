@@ -50,6 +50,24 @@ các file đã có trong repo:
 - `results/*.csv`
 - `report/figures/learning_curves.png`
 
+## Các tab
+
+1. **Tổng quan** – KPI, bảng xếp hạng, độ phủ dữ liệu, kết luận nhanh.
+2. **Dữ liệu & biểu giá** – xem theo khoảng ngày, chất lượng dữ liệu, mô tả cột,
+   diễn biến tháng, phân bố giá, tải dữ liệu.
+3. **So sánh phương pháp** – bảng điểm, thống kê seed, boxplot, bảng 25 seed,
+   phân rã chi phí.
+4. **Học & độ bền** – learning curve, nhiễu PV/phụ tải, tariff 2026, bản đồ độ bền,
+   importance và mức thay đổi hành động.
+5. **Mô phỏng nhanh** – rule-based, cân bằng năng lượng, trao đổi lưới, chi phí ngày,
+   tải kết quả.
+6. **Phân tích chuyên sâu** – sai số dự báo PV/phụ tải, scatter thực tế–dự báo,
+   cơ cấu giá, đường cong thời lượng, heatmap độ phủ, tương quan.
+7. **Mô hình & siêu tham số** – kiến trúc, reward, cấu hình tốt nhất, grid tuning,
+   BC learning curve, ngân sách huấn luyện và giới hạn.
+8. **Quản trị** – kiểm tra dữ liệu/kết quả/seed/schema, SHA-256, tải xuống,
+   môi trường chạy, xoá cache và đăng xuất.
+
 ## Tab Quản trị
 
 Dashboard có tab **Quản trị** để kiểm tra dữ liệu, kết quả, seed, môi trường chạy

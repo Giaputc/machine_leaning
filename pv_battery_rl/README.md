@@ -28,8 +28,9 @@ streamlit run dashboard/app.py
 
 Deploy lên Streamlit Community Cloud: chọn repo, branch, main file
 `pv_battery_rl/dashboard/app.py` (đường dẫn từ gốc repo GitHub).
-Dashboard có 6 tab, gồm tab **Quản trị** được bảo vệ bằng mật khẩu cấu hình qua
-Streamlit secrets. Xem hướng dẫn chi tiết trong `dashboard/README.md`.
+Dashboard có 8 tab, gồm **Phân tích chuyên sâu**, **Mô hình & siêu tham số** và
+tab **Quản trị** được bảo vệ bằng mật khẩu cấu hình qua Streamlit secrets.
+Xem hướng dẫn chi tiết trong `dashboard/README.md`.
 
 ## Thứ tự chạy (từ thư mục gốc `pv_battery_rl/`)
 ```powershell

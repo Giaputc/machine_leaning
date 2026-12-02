@@ -6,8 +6,10 @@ Chạy local (từ thư mục gốc repo):
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import io
+import json
 import os
 import platform
 import zipfile
@@ -114,6 +116,30 @@ def load_diagnose() -> pd.DataFrame:
     return pd.read_csv(RESULTS / "diagnose_policy.csv")
 
 
+@st.cache_data(show_spinner=False)
+def load_best_configs() -> dict:
+    path = RESULTS / "best_configs.json"
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@st.cache_data(show_spinner=False)
+def load_bc_metrics() -> dict:
+    path = RESULTS / "bc_metrics.json"
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@st.cache_data(show_spinner=False)
+def load_val_tuning() -> pd.DataFrame:
+    path = RESULTS / "val_tuning.csv"
+    if not path.exists():
+        return pd.DataFrame()
+    return pd.read_csv(path)
+
+
 # ---------------------------------------------------------------------------
 # Tổng hợp kết quả
 # ---------------------------------------------------------------------------
@@ -217,6 +243,90 @@ def data_columns_frame(df: pd.DataFrame) -> pd.DataFrame:
                 "Thiếu": int(df[col].isna().sum()),
                 "Nhỏ nhất": f"{df[col].min():,.3f}" if pd.api.types.is_numeric_dtype(df[col]) else "—",
                 "Lớn nhất": f"{df[col].max():,.3f}" if pd.api.types.is_numeric_dtype(df[col]) else "—",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def forecast_metrics_frame(df: pd.DataFrame) -> pd.DataFrame:
+    """Sai số dự báo PV/phụ tải trên toàn bộ hoặc một khoảng dữ liệu."""
+    rows = []
+    for actual, forecast, label in [
+        ("pv", "pv_hat", "PV"),
+        ("load", "load_hat", "Phụ tải"),
+    ]:
+        err = df[forecast] - df[actual]
+        denom = df[actual].replace(0, np.nan)
+        rows.append(
+            {
+                "Chuỗi": label,
+                "MAE": float(err.abs().mean()),
+                "RMSE": float(np.sqrt((err**2).mean())),
+                "Bias": float(err.mean()),
+                "MAPE (%)": float((err.abs() / denom).mean() * 100),
+                "Tương quan": float(df[actual].corr(df[forecast])),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def price_band_frame(df: pd.DataFrame) -> pd.DataFrame:
+    d = df.copy()
+    d["band"] = pd.cut(
+        d["price"],
+        bins=[-np.inf, 1500, 2700, np.inf],
+        labels=["Thấp điểm", "Bình thường", "Cao điểm"],
+    )
+    agg = (
+        d.groupby("band", observed=True)
+        .agg(
+            hours=("price", "size"),
+            price=("price", "mean"),
+            load=("load", "mean"),
+            pv=("pv", "mean"),
+        )
+        .reset_index()
+    )
+    agg["share"] = agg["hours"] / max(int(agg["hours"].sum()), 1)
+    return agg
+
+
+def coverage_frame(df: pd.DataFrame) -> pd.DataFrame:
+    d = df.copy()
+    d["month"] = d.index.to_period("M").astype(str)
+    d["hour_of_day"] = d.index.hour
+    return d.groupby(["month", "hour_of_day"]).size().reset_index(name="hours")
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def seed_win_rate_frame(
+    rl: pd.DataFrame,
+    rule_cost: float,
+    mpc_cost: float,
+) -> pd.DataFrame:
+    rows = []
+    for algo, label in ALGO_LABELS.items():
+        d = rl[rl["algo"] == algo]
+        if d.empty:
+            continue
+        n = len(d)
+        rows.append(
+            {
+                "label": label,
+                "n": n,
+                "beat_rule": int((d["adj_cost"] < rule_cost).sum()),
+                "beat_rule_rate": float((d["adj_cost"] < rule_cost).mean()),
+                "beat_mpc": int((d["adj_cost"] < mpc_cost).sum()),
+                "beat_mpc_rate": float((d["adj_cost"] < mpc_cost).mean()),
+                "best": float(d["adj_cost"].min()),
+                "worst": float(d["adj_cost"].max()),
             }
         )
     return pd.DataFrame(rows)
@@ -371,6 +481,41 @@ def render_admin(
     )
     top3.metric("Seed RL", f"{len(rl)}")
     top4.metric("Tệp kết quả", f"{len(results_inventory()):,}")
+
+    st.markdown("### Tệp dữ liệu nguồn")
+    data_stat = DATA_PATH.stat()
+    st.dataframe(
+        pd.DataFrame(
+            [
+                ("Đường dẫn", str(DATA_PATH)),
+                ("Kích thước", f"{data_stat.st_size / 1024 / 1024:.2f} MB"),
+                (
+                    "Cập nhật",
+                    datetime.fromtimestamp(
+                        data_stat.st_mtime, tz=timezone.utc
+                    ).strftime("%Y-%m-%d %H:%M UTC"),
+                ),
+                ("SHA-256", file_sha256(DATA_PATH)),
+            ],
+            columns=["Thuộc tính", "Giá trị"],
+        ),
+        hide_index=True,
+        width="stretch",
+    )
+
+    st.markdown("### Kiểm tra schema")
+    required_cols = ["load", "pv", "pv_hat", "load_hat", "price", "sell"]
+    missing_cols = [c for c in required_cols if c not in hourly.columns]
+    schema_rows = [
+        ("Cột bắt buộc", ", ".join(required_cols), "OK" if not missing_cols else "Thiếu"),
+        ("Cột thiếu", ", ".join(missing_cols) if missing_cols else "—", "OK" if not missing_cols else "Cần xem"),
+        ("Index thời gian", str(hourly.index.dtype), "OK" if isinstance(hourly.index, pd.DatetimeIndex) else "Cần xem"),
+    ]
+    st.dataframe(
+        pd.DataFrame(schema_rows, columns=["Mục kiểm tra", "Giá trị", "Trạng thái"]),
+        hide_index=True,
+        width="stretch",
+    )
 
     st.markdown("### Sức khỏe dữ liệu")
     st.dataframe(data_quality_frame(hourly), hide_index=True, width="stretch")
@@ -688,6 +833,8 @@ def main() -> None:
             "So sánh phương pháp",
             "Học & độ bền",
             "Mô phỏng nhanh",
+            "Phân tích chuyên sâu",
+            "Mô hình & siêu tham số",
             "Quản trị",
         ]
     )
@@ -981,6 +1128,39 @@ def main() -> None:
             "báo cáo cả phân bố thay vì chỉ seed tốt nhất."
         )
 
+        st.markdown("### Đối đầu trực tiếp theo seed")
+        win_rate = seed_win_rate_frame(
+            rl,
+            float(rule_row["adj_cost"]),
+            float(mpc_row["adj_cost"]),
+        )
+        if not win_rate.empty:
+            win_show = win_rate.copy()
+            win_show["beat_rule_rate"] = win_show["beat_rule_rate"].map(fmt_pct)
+            win_show["beat_mpc_rate"] = win_show["beat_mpc_rate"].map(fmt_pct)
+            win_show["best"] = win_show["best"].map(fmt_cost)
+            win_show["worst"] = win_show["worst"].map(fmt_cost)
+            st.dataframe(
+                win_show.rename(
+                    columns={
+                        "label": "Tác tử",
+                        "n": "Số seed",
+                        "beat_rule": "Seed thắng rule",
+                        "beat_rule_rate": "Tỷ lệ thắng rule",
+                        "beat_mpc": "Seed thắng MPC",
+                        "beat_mpc_rate": "Tỷ lệ thắng MPC",
+                        "best": "Tốt nhất",
+                        "worst": "Xấu nhất",
+                    }
+                ),
+                hide_index=True,
+                width="stretch",
+            )
+            st.caption(
+                "“Thắng” nghĩa là `adj_cost` của seed thấp hơn baseline tương ứng. "
+                "Đây là thống kê trên 5 seed, không phải xác suất triển khai."
+            )
+
         st.markdown("**Phân tán theo seed**")
         st.altair_chart(
             seed_scatter_chart(rl, float(rule_row["adj_cost"])),
@@ -1012,6 +1192,48 @@ def main() -> None:
         )
         st.altair_chart((box_base + rule_line).properties(height=320), width="stretch")
         st.caption("Hộp cho thấy trung vị và khoảng phân bố; đường đỏ là rule.")
+
+        with st.expander("Bảng 25 seed đầy đủ"):
+            seed_full = rl[
+                [
+                    "algo",
+                    "seed",
+                    "adj_cost",
+                    "cost",
+                    "saving_ratio_vs_LP",
+                    "self_consumption",
+                    "cycles",
+                ]
+            ].copy()
+            seed_full["algo"] = seed_full["algo"].map(ALGO_LABELS)
+            seed_full["adj_cost"] = seed_full["adj_cost"].map(fmt_cost)
+            seed_full["cost"] = seed_full["cost"].map(fmt_cost)
+            seed_full["saving_ratio_vs_LP"] = seed_full[
+                "saving_ratio_vs_LP"
+            ].map(fmt_pct)
+            seed_full["self_consumption"] = seed_full["self_consumption"].map(fmt_pct)
+            seed_full["cycles"] = seed_full["cycles"].map(lambda x: f"{x:.1f}")
+            st.dataframe(
+                seed_full.rename(
+                    columns={
+                        "algo": "Tác tử",
+                        "seed": "Seed",
+                        "adj_cost": "adj_cost",
+                        "cost": "cost",
+                        "saving_ratio_vs_LP": "Tiết kiệm/LP",
+                        "self_consumption": "Tự tiêu thụ",
+                        "cycles": "Chu kỳ",
+                    }
+                ),
+                hide_index=True,
+                width="stretch",
+            )
+            st.download_button(
+                "Tải bảng seed (CSV)",
+                data=rl.to_csv(index=False).encode("utf-8-sig"),
+                file_name="rl_seed_metrics.csv",
+                mime="text/csv",
+            )
 
         st.markdown("**Phân rã chi phí của một tác tử**")
         diag = load_diagnose()
@@ -1159,6 +1381,80 @@ def main() -> None:
             st.caption(
                 "Với nhiễu PV/phụ tải, bảng tổng hợp trên nhiều mức sigma; "
                 "với tariff 2026, bảng là kết quả zero-shot."
+            )
+
+        st.markdown("### Bản đồ độ bền")
+        rob_heat = rob.copy()
+        rob_heat["label"] = rob_heat["algo"].map(ALGO_LABELS)
+        rob_heat = rob_heat[rob_heat["label"].notna()].copy()
+        heat_chart = (
+            alt.Chart(rob_heat)
+            .mark_rect()
+            .encode(
+                x=alt.X("scenario:N", title=None),
+                y=alt.Y("label:N", title=None),
+                color=alt.Color(
+                    "saving_mean:Q",
+                    scale=alt.Scale(scheme="redyellowgreen", domain=[-0.5, 1.0]),
+                    title="Tiết kiệm TB",
+                ),
+                tooltip=[
+                    alt.Tooltip("label:N", title="Tác tử"),
+                    alt.Tooltip("scenario:N", title="Kịch bản"),
+                    alt.Tooltip("n_seeds:Q", title="Seed"),
+                    alt.Tooltip("saving_mean:Q", title="Tiết kiệm TB", format=".1%"),
+                    alt.Tooltip("saving_ci_low:Q", title="CI thấp", format=".1%"),
+                    alt.Tooltip("saving_ci_high:Q", title="CI cao", format=".1%"),
+                ],
+            )
+            .properties(height=max(280, 32 * rob_heat["label"].nunique()))
+        )
+        st.altair_chart(heat_chart, width="stretch")
+        st.caption(
+            "Màu xanh là tiết kiệm cao, đỏ là thấp/âm. Các cột là toàn bộ kịch bản "
+            "nhiễu PV, nhiễu phụ tải và tariff 2026."
+        )
+        with st.expander("Bảng tất cả kịch bản độ bền"):
+            rob_all = rob.copy()
+            rob_all["algo"] = rob_all["algo"].map(
+                lambda x: ALGO_LABELS.get(x, BASELINE_LABELS.get(x, x))
+            )
+            show_cols = [
+                "scenario",
+                "algo",
+                "n_seeds",
+                "mean",
+                "std",
+                "saving_mean",
+                "saving_ci_low",
+                "saving_ci_high",
+            ]
+            rob_all = rob_all[show_cols].copy()
+            rob_all["mean"] = rob_all["mean"].map(fmt_cost)
+            rob_all["std"] = rob_all["std"].map(lambda x: f"{x:,.0f}")
+            for col in ["saving_mean", "saving_ci_low", "saving_ci_high"]:
+                rob_all[col] = rob_all[col].map(fmt_pct)
+            st.dataframe(
+                rob_all.rename(
+                    columns={
+                        "scenario": "Kịch bản",
+                        "algo": "Phương pháp",
+                        "n_seeds": "Seed",
+                        "mean": "adj_cost TB",
+                        "std": "Độ lệch chuẩn",
+                        "saving_mean": "Tiết kiệm TB",
+                        "saving_ci_low": "CI thấp",
+                        "saving_ci_high": "CI cao",
+                    }
+                ),
+                hide_index=True,
+                width="stretch",
+            )
+            st.download_button(
+                "Tải bảng độ bền (CSV)",
+                data=rob.to_csv(index=False).encode("utf-8-sig"),
+                file_name="robustness_summary.csv",
+                mime="text/csv",
             )
 
         st.subheader("Tầm quan trọng của dự báo")
@@ -1424,9 +1720,447 @@ def main() -> None:
                 )
 
     # ------------------------------------------------------------------
-    # Tab 6: Quản trị
+    # Tab 6: Phân tích chuyên sâu
     # ------------------------------------------------------------------
     with tabs[5]:
+        st.subheader("Phân tích chuyên sâu dữ liệu và dự báo")
+        st.caption(
+            "Các chỉ số dưới đây giúp kiểm tra chất lượng tín hiệu đầu vào, "
+            "cơ cấu biểu giá và mức độ phủ của dữ liệu theo thời gian."
+        )
+
+        min_d, max_d = hourly.index.min().date(), hourly.index.max().date()
+        deep_default_start = max(min_d, date(2018, 7, 1))
+        deep_default_end = min(max_d, date(2018, 7, 31))
+        deep_picked = st.date_input(
+            "Khoảng phân tích",
+            value=(deep_default_start, deep_default_end),
+            min_value=min_d,
+            max_value=max_d,
+            key="deep_dates",
+        )
+        d_start, d_end = date_bounds(
+            deep_picked, deep_default_start, deep_default_end
+        )
+        deep = hourly.loc[str(d_start) : f"{d_end} 23:59:59"]
+
+        if deep.empty:
+            st.warning("Khoảng đã chọn không có dữ liệu.")
+        else:
+            st.markdown("### Chất lượng dự báo")
+            fm = forecast_metrics_frame(deep)
+            fm_show = fm.copy()
+            for col in ["MAE", "RMSE", "Bias"]:
+                fm_show[col] = fm_show[col].map(lambda x: f"{x:,.2f}")
+            fm_show["MAPE (%)"] = fm_show["MAPE (%)"].map(lambda x: f"{x:.2f}%")
+            fm_show["Tương quan"] = fm_show["Tương quan"].map(lambda x: f"{x:.3f}")
+            st.dataframe(fm_show, hide_index=True, width="stretch")
+            st.caption(
+                "MAE/RMSE càng nhỏ càng tốt; Bias dương nghĩa là dự báo cao hơn thực tế. "
+                "MAPE được tính trên các giờ có giá trị thực dương."
+            )
+
+            sample = (
+                deep.sample(min(len(deep), 2000), random_state=0)
+                .reset_index()
+                .copy()
+            )
+            pv_max = float(max(deep["pv"].max(), deep["pv_hat"].max(), 1.0))
+            load_max = float(max(deep["load"].max(), deep["load_hat"].max(), 1.0))
+            sc1, sc2 = st.columns(2)
+            with sc1:
+                pv_scatter = (
+                    alt.Chart(sample)
+                    .mark_circle(size=18, opacity=0.35, color="#0f766e")
+                    .encode(
+                        x=alt.X("pv:Q", title="PV thực (kW)"),
+                        y=alt.Y("pv_hat:Q", title="PV dự báo (kW)"),
+                        tooltip=[
+                            alt.Tooltip("hour:T", title="Thời điểm", format="%Y-%m-%d %H:%M"),
+                            alt.Tooltip("pv:Q", title="PV thực", format=".2f"),
+                            alt.Tooltip("pv_hat:Q", title="PV dự báo", format=".2f"),
+                        ],
+                    )
+                )
+                pv_ref = (
+                    alt.Chart(pd.DataFrame({"x": [0, pv_max], "y": [0, pv_max]}))
+                    .mark_line(color="#dc2626", strokeDash=[4, 4])
+                    .encode(x="x:Q", y="y:Q")
+                )
+                st.altair_chart(
+                    (pv_scatter + pv_ref).properties(height=280, title="PV: thực tế vs dự báo"),
+                    width="stretch",
+                )
+            with sc2:
+                load_scatter = (
+                    alt.Chart(sample)
+                    .mark_circle(size=18, opacity=0.35, color="#2563eb")
+                    .encode(
+                        x=alt.X("load:Q", title="Phụ tải thực (kW)"),
+                        y=alt.Y("load_hat:Q", title="Phụ tải dự báo (kW)"),
+                        tooltip=[
+                            alt.Tooltip("hour:T", title="Thời điểm", format="%Y-%m-%d %H:%M"),
+                            alt.Tooltip("load:Q", title="Phụ tải thực", format=".2f"),
+                            alt.Tooltip("load_hat:Q", title="Phụ tải dự báo", format=".2f"),
+                        ],
+                    )
+                )
+                load_ref = (
+                    alt.Chart(pd.DataFrame({"x": [0, load_max], "y": [0, load_max]}))
+                    .mark_line(color="#dc2626", strokeDash=[4, 4])
+                    .encode(x="x:Q", y="y:Q")
+                )
+                st.altair_chart(
+                    (load_scatter + load_ref).properties(
+                        height=280, title="Phụ tải: thực tế vs dự báo"
+                    ),
+                    width="stretch",
+                )
+
+            err_hour = deep.assign(
+                hour_of_day=deep.index.hour,
+                pv_err=deep["pv_hat"] - deep["pv"],
+                load_err=deep["load_hat"] - deep["load"],
+            )
+            err_hour = (
+                err_hour.groupby("hour_of_day", as_index=False)
+                .agg(
+                    pv_mae=("pv_err", lambda x: x.abs().mean()),
+                    load_mae=("load_err", lambda x: x.abs().mean()),
+                )
+            )
+            eh1, eh2 = st.columns(2)
+            with eh1:
+                st.markdown("**MAE PV theo giờ**")
+                st.line_chart(err_hour.set_index("hour_of_day")[["pv_mae"]], height=220)
+            with eh2:
+                st.markdown("**MAE phụ tải theo giờ**")
+                st.line_chart(err_hour.set_index("hour_of_day")[["load_mae"]], height=220)
+
+            with st.expander("Phân bố sai số dự báo"):
+                err_long = (
+                    deep.assign(
+                        pv_err=deep["pv_hat"] - deep["pv"],
+                        load_err=deep["load_hat"] - deep["load"],
+                    )
+                    .reset_index()[["pv_err", "load_err"]]
+                    .melt(var_name="Chuỗi", value_name="Sai số")
+                )
+                err_long["Chuỗi"] = err_long["Chuỗi"].map(
+                    {"pv_err": "PV", "load_err": "Phụ tải"}
+                )
+                err_hist = (
+                    alt.Chart(err_long)
+                    .mark_bar(opacity=0.7)
+                    .encode(
+                        x=alt.X("Sai số:Q", bin=alt.Bin(maxbins=45), title="Sai số dự báo"),
+                        y=alt.Y("count()", title="Số giờ"),
+                        color=alt.Color("Chuỗi:N", title=None),
+                        tooltip=[
+                            alt.Tooltip("Chuỗi:N", title="Chuỗi"),
+                            alt.Tooltip("count():Q", title="Số giờ"),
+                        ],
+                    )
+                    .properties(height=260)
+                )
+                st.altair_chart(err_hist, width="stretch")
+
+            st.markdown("### Cơ cấu biểu giá")
+            bands = price_band_frame(deep)
+            band_show = bands.copy()
+            band_show["price"] = band_show["price"].map(lambda x: f"{x:,.0f} đ/kWh")
+            band_show["load"] = band_show["load"].map(lambda x: f"{x:,.1f} kW")
+            band_show["pv"] = band_show["pv"].map(lambda x: f"{x:,.1f} kW")
+            band_show["share"] = band_show["share"].map(fmt_pct)
+            st.dataframe(
+                band_show.rename(
+                    columns={
+                        "band": "Bậc giá",
+                        "hours": "Số giờ",
+                        "price": "Giá TB",
+                        "load": "Phụ tải TB",
+                        "pv": "PV TB",
+                        "share": "Tỷ trọng",
+                    }
+                ),
+                hide_index=True,
+                width="stretch",
+            )
+            band_chart = (
+                alt.Chart(bands)
+                .mark_bar(cornerRadiusEnd=4)
+                .encode(
+                    x=alt.X("band:N", sort=["Thấp điểm", "Bình thường", "Cao điểm"], title=None),
+                    y=alt.Y("hours:Q", title="Số giờ"),
+                    color=alt.Color(
+                        "band:N",
+                        scale=alt.Scale(
+                            domain=["Thấp điểm", "Bình thường", "Cao điểm"],
+                            range=["#0f766e", "#f59e0b", "#dc2626"],
+                        ),
+                        legend=None,
+                    ),
+                    tooltip=[
+                        alt.Tooltip("band:N", title="Bậc giá"),
+                        alt.Tooltip("hours:Q", title="Số giờ"),
+                        alt.Tooltip("price:Q", title="Giá TB", format=",.0f"),
+                        alt.Tooltip("share:Q", title="Tỷ trọng", format=".1%"),
+                    ],
+                )
+                .properties(height=250)
+            )
+            st.altair_chart(band_chart, width="stretch")
+
+            st.markdown("### Đường cong thời lượng")
+            duration = pd.DataFrame(
+                {
+                    "percent": np.linspace(0, 100, len(deep)),
+                    "load": np.sort(deep["load"].values)[::-1],
+                    "pv": np.sort(deep["pv"].values)[::-1],
+                    "price": np.sort(deep["price"].values)[::-1],
+                }
+            )
+            dur_long = duration.melt(
+                id_vars="percent",
+                value_vars=["load", "pv"],
+                var_name="Chuỗi",
+                value_name="Giá trị",
+            )
+            dur_long["Chuỗi"] = dur_long["Chuỗi"].map(
+                {"load": "Phụ tải", "pv": "PV"}
+            )
+            dur_chart = (
+                alt.Chart(dur_long)
+                .mark_line()
+                .encode(
+                    x=alt.X("percent:Q", title="Phần trăm thời gian (%)"),
+                    y=alt.Y("Giá trị:Q", title="kW"),
+                    color=alt.Color("Chuỗi:N", title=None),
+                    tooltip=[
+                        alt.Tooltip("percent:Q", title="% thời gian", format=".1f"),
+                        alt.Tooltip("Chuỗi:N", title="Chuỗi"),
+                        alt.Tooltip("Giá trị:Q", title="Giá trị", format=".2f"),
+                    ],
+                )
+                .properties(height=280)
+            )
+            st.altair_chart(dur_chart, width="stretch")
+            price_dur = (
+                alt.Chart(duration)
+                .mark_area(color="#f59e0b", opacity=0.35)
+                .encode(
+                    x=alt.X("percent:Q", title="Phần trăm thời gian (%)"),
+                    y=alt.Y("price:Q", title="Giá (đ/kWh)"),
+                    tooltip=[
+                        alt.Tooltip("percent:Q", title="% thời gian", format=".1f"),
+                        alt.Tooltip("price:Q", title="Giá", format=",.0f"),
+                    ],
+                )
+                .properties(height=220, title="Đường cong thời lượng giá")
+            )
+            st.altair_chart(price_dur, width="stretch")
+
+            st.markdown("### Độ phủ và mùa vụ")
+            cov = coverage_frame(deep)
+            cov_heat = (
+                alt.Chart(cov)
+                .mark_rect()
+                .encode(
+                    x=alt.X("hour_of_day:O", title="Giờ trong ngày"),
+                    y=alt.Y("month:N", title=None),
+                    color=alt.Color(
+                        "hours:Q",
+                        scale=alt.Scale(scheme="tealblues"),
+                        title="Số giờ",
+                    ),
+                    tooltip=[
+                        alt.Tooltip("month:N", title="Tháng"),
+                        alt.Tooltip("hour_of_day:O", title="Giờ"),
+                        alt.Tooltip("hours:Q", title="Số giờ"),
+                    ],
+                )
+                .properties(height=max(260, 24 * len(cov["month"].unique())))
+            )
+            st.altair_chart(cov_heat, width="stretch")
+            st.caption("Ô trống/giá trị thấp cho thấy tháng hoặc giờ đó thiếu dữ liệu.")
+
+            monthly_energy = deep.resample("MS").agg({"load": "sum", "pv": "sum"})
+            st.markdown("**Sản lượng điện theo tháng (kWh)**")
+            st.line_chart(monthly_energy, height=260)
+
+            st.markdown("### Tương quan các tín hiệu")
+            corr = deep[["load", "pv", "pv_hat", "load_hat", "price"]].corr().round(3)
+            st.dataframe(corr, width="stretch")
+            st.caption(
+                "PV và pv_hat tương quan rất cao; load_hat là persistence nên tương quan "
+                "với load thấp hơn PV. Điều này giải thích vì sao tác tử dùng rule prior "
+                "ổn định hơn tác tử phụ thuộc mạnh vào dự báo."
+            )
+
+            st.download_button(
+                "Tải chỉ số dự báo (CSV)",
+                data=fm.to_csv(index=False).encode("utf-8-sig"),
+                file_name=f"forecast_metrics_{d_start}_{d_end}.csv",
+                mime="text/csv",
+            )
+
+    # ------------------------------------------------------------------
+    # Tab 7: Mô hình & siêu tham số
+    # ------------------------------------------------------------------
+    with tabs[6]:
+        st.subheader("Mô hình, tuning và giới hạn")
+        st.caption(
+            "Thông tin lấy từ `docs/MODEL_CARD.md`, `results/best_configs.json`, "
+            "`results/bc_metrics.json` và `results/val_tuning.csv`."
+        )
+        configs = load_best_configs()
+        bc = load_bc_metrics()
+        tuning = load_val_tuning()
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Tác tử RL", f"{rl['algo'].nunique()}")
+        m2.metric("Tổng seed-runs", f"{len(rl)}")
+        m3.metric("BC samples", f"{int(bc.get('samples', 0)):,}" if bc else "—")
+        m4.metric(
+            "BC val MSE",
+            f"{float(bc.get('val_mse', 0.0)):.4f}" if bc else "—",
+        )
+
+        st.markdown("### Kiến trúc và tín hiệu")
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    ("Không gian quan sát", "19 chiều liên tục: SoC, giờ, cuối tuần, giá, load, PV, 6 giờ dự báo load/PV"),
+                    ("Hành động", "1 chiều liên tục trong [-1, 1]; p_cmd = a · P_max, p > 0 là sạc"),
+                    ("Mạng", "MLP 64–64 Tanh cho policy/value (PPO tự cài, BC); MlpPolicy cho SB3"),
+                    ("Reward", "Âm chi phí đã hiệu chỉnh: cost − v_term · ΔSoC, chia r_scale"),
+                    ("Residual PPO", "a_env = clip(a_rule + 0.25 · a_θ, -1, 1); a_θ = 0 trùng rule"),
+                    ("PPO + BC", "BC từ 400 episode rule có nhiễu 0.05, sau đó PPO tinh chỉnh 300k bước"),
+                    ("Dữ liệu", "CU-BEMS + Open-Meteo; train/val/test chia theo thời gian, test 28/08–31/12/2019"),
+                ],
+                columns=["Thành phần", "Mô tả"],
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+
+        st.markdown("### Cấu hình tốt nhất sau tuning")
+        cfg_rows = []
+        for algo, cfg in configs.items():
+            lr = cfg.get("learning_rate")
+            tf = cfg.get("train_freq")
+            cfg_rows.append(
+                {
+                    "Tác tử": ALGO_LABELS.get(algo, algo),
+                    "Bước tuning": f"{int(cfg.get('steps', 0)):,}",
+                    "val_adj_cost": fmt_cost(cfg.get("val_adj_cost", 0.0)),
+                    "val_saving": fmt_pct(cfg.get("val_saving_vs_nobat", 0.0)),
+                    "clip_range": (
+                        f"{cfg['clip_range']:.2f}" if cfg.get("clip_range") is not None else "—"
+                    ),
+                    "ent_coef": (
+                        f"{cfg['ent_coef']:.2f}" if cfg.get("ent_coef") is not None else "—"
+                    ),
+                    "learning_rate": f"{lr:.0e}" if lr is not None else "—",
+                    "train_freq": f"{tf:g}" if tf is not None else "—",
+                }
+            )
+        if cfg_rows:
+            st.dataframe(pd.DataFrame(cfg_rows), hide_index=True, width="stretch")
+        else:
+            st.info("Chưa có `results/best_configs.json`.")
+
+        st.markdown("### Grid tuning trên validation")
+        if tuning.empty:
+            st.info("Chưa có `results/val_tuning.csv`.")
+        else:
+            tune_show = tuning.copy()
+            tune_show["algo"] = tune_show["algo"].map(lambda x: ALGO_LABELS.get(x, x))
+            tune_show["steps"] = tune_show["steps"].map(lambda x: f"{int(x):,}")
+            tune_show["val_adj_cost"] = tune_show["val_adj_cost"].map(fmt_cost)
+            tune_show["val_saving_vs_nobat"] = tune_show[
+                "val_saving_vs_nobat"
+            ].map(fmt_pct)
+            for col in ["clip_range", "ent_coef", "learning_rate", "train_freq"]:
+                tune_show[col] = tune_show[col].map(
+                    lambda x: "—" if pd.isna(x) else f"{x:g}"
+                )
+            st.dataframe(tune_show, hide_index=True, width="stretch")
+
+            tune_chart_df = tuning.copy()
+            tune_chart_df["label"] = tune_chart_df["algo"].map(
+                lambda x: ALGO_LABELS.get(x, x)
+            )
+            tune_chart = (
+                alt.Chart(tune_chart_df)
+                .mark_circle(size=110, opacity=0.8)
+                .encode(
+                    x=alt.X("val_adj_cost:Q", title="val_adj_cost"),
+                    y=alt.Y(
+                        "label:N",
+                        sort=[ALGO_LABELS[a] for a in ["custom_ppo", "ppo", "sac"]],
+                        title=None,
+                    ),
+                    color=alt.Color("label:N", legend=None),
+                    tooltip=[
+                        alt.Tooltip("label:N", title="Tác tử"),
+                        alt.Tooltip("steps:Q", title="Bước"),
+                        alt.Tooltip("val_adj_cost:Q", title="val_adj_cost", format=".3e"),
+                        alt.Tooltip("val_saving_vs_nobat:Q", title="Tiết kiệm", format=".2%"),
+                    ],
+                )
+                .properties(height=240)
+            )
+            st.altair_chart(tune_chart, width="stretch")
+            st.caption("Mỗi điểm là một cấu hình trong grid tuning; thấp hơn là tốt hơn.")
+
+        st.markdown("### BC learning curve")
+        if bc and bc.get("history"):
+            hist = pd.DataFrame(bc["history"])
+            st.line_chart(hist.set_index("epoch")[["train_mse", "val_mse"]], height=260)
+            st.caption(
+                f"BC dùng {int(bc.get('samples', 0)):,} mẫu / {int(bc.get('episodes', 0))} episode; "
+                f"val_adj_cost = {fmt_cost(float(bc.get('val_adj_cost', 0.0)))}."
+            )
+        else:
+            st.info("Chưa có lịch sử huấn luyện BC.")
+
+        st.markdown("### Ngân sách huấn luyện")
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    ("PPO tự cài", "300.000 bước", "5 seed", "Tuning 30k bước"),
+                    ("PPO/SB3", "300.000 bước", "5 seed", "Tuning 30k bước"),
+                    ("SAC/SB3", "150.000 bước", "5 seed", "Tuning 20k bước"),
+                    ("PPO residual", "300.000 bước", "5 seed", "Rule prior + residual"),
+                    ("PPO + BC", "300.000 bước", "5 seed", "BC 400 episode + PPO"),
+                ],
+                columns=["Tác tử", "Ngân sách", "Số seed", "Ghi chú"],
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+
+        st.markdown("### Giới hạn cần đọc cùng kết quả")
+        st.markdown(
+            """
+- Dữ liệu thời tiết là tái phân tích Open-Meteo, không phải cảm biến bức xạ tại chỗ.
+- Phụ tải CU-BEMS là tòa nhà trường đại học ở Bangkok; đề tài giả định chuyển bối cảnh
+  sang khách hàng kinh doanh ≥ 22 kV để áp biểu giá TOU.
+- Residual/BC dùng rule prior dựa trên load/PV hiện tại, không dùng dự báo tương lai.
+  Vì vậy kết quả chứng minh hiệu quả của hybrid rule + RL, không chứng minh policy
+  khai thác tốt tín hiệu dự báo.
+- Đường cong học còn tăng ở cuối huấn luyện; chưa nên đọc kết quả trung bình như
+  trạng thái đã hội tụ.
+- Giá 2026 là đánh giá zero-shot, chưa huấn luyện lại; MPC vượt residual/BC trong
+  kịch bản này.
+"""
+        )
+
+    # ------------------------------------------------------------------
+    # Tab 8: Quản trị
+    # ------------------------------------------------------------------
+    with tabs[7]:
         st.subheader("Quản trị vận hành")
         st.caption(
             "Khu vực kiểm tra dữ liệu, kết quả, môi trường chạy và tải xuống. "
