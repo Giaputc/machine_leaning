@@ -81,8 +81,9 @@ def main():
             print(f"{algo:11s} {cfg} -> val_adj_cost={val['adj_cost']:.5g}")
             env.close()
         sub = pd.DataFrame([r for r in rows if r["algo"] == algo])
-        best[algo] = sub.loc[sub["val_adj_cost"].idxmin()].drop(
-            columns=["algo", "steps", "val_adj_cost", "val_saving_vs_nobat"]).to_dict()
+        # Giữ cả metadata (steps, val_adj_cost, ...) để dashboard đọc được;
+        # train_sb3.py chỉ lấy các khóa hyperparameter mà nó cần.
+        best[algo] = sub.loc[sub["val_adj_cost"].idxmin()].to_dict()
         print(f"--> tot nhat {algo}: {best[algo]}")
 
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)

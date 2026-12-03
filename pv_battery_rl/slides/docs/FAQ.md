@@ -185,3 +185,54 @@ hôm nay app đang yêu cầu đăng nhập”. Chi tiết fallback trong `DEMO_
 Vì như vậy là cherry-pick. Nhóm báo cáo **trung bình ± độ lệch chuẩn qua 5 seed**, kèm hình
 từng seed và bảng per-seed. Seed tốt nhất của residual vẫn thua rule, nên việc chọn seed đẹp
 không cứu được kết luận.
+
+## E. Caveat phương pháp
+
+### 26. `pv_hat` có phải dự báo thật không? Có look-ahead không?
+
+**Không phải dự báo nhân quả.** Trong môi trường mô phỏng, `pv_hat[t+k]` được tính từ **thời
+tiết thực tại đúng giờ tương lai** `t+k`, sau đó nhân nhiễu log-normal (`sigma=0,15` mặc
+định). Vì vậy có **yếu tố look-ahead** trong mô phỏng, nhưng không phải dữ liệu PV tương lai
+thô; đúng hơn phải gọi là **oracle forecast có nhiễu**. Tương quan với PV tương lai khoảng
+**0,985**, MAE khoảng **1,7 kW** so với PV trung bình **15,1 kW**. Hệ quả: kết quả là
+**upper bound theo chất lượng dự báo**, không dùng để khẳng định hiệu quả triển khai thực tế.
+Ngược lại, `load_hat` là persistence theo tuần (`t-168h`) nên **nhân quả**.
+
+**Không nên nói:** “Agent nhìn thấy PV tương lai thật” hoặc “`pv_hat` là dự báo thật”.
+**Nên nói:** “Đây là oracle có nhiễu; kết quả là upper bound, cần thay bằng dự báo nhân quả
+(persistence/AR/Open-Meteo historical forecast) và đánh giá rolling-origin trước khi triển khai.”
+
+### 27. GAE truncation ảnh hưởng đến kết quả chính không?
+
+**Không ảnh hưởng trực tiếp.** Vấn đề chỉ nằm ở **custom PPO**: test OK 7 kiểm tra bootstrap
+ở bước cuối rollout, nhưng khi episode bị cắt **giữa buffer**, giá trị `V(s_T)` chưa được lưu
+riêng trước reset. Đây là **xấp xỉ truncation** đã ghi nhận; custom PPO chỉ dùng làm **baseline
+tham khảo**, không dùng cho kết luận chính. Các kết luận chính dựa trên rule, MPC, LP, PPO/SB3
+và SAC. Sửa đầy đủ cần lưu `V(s_T)` trước reset, cắt GAE tại biên episode và **huấn luyện lại**
+custom PPO; nhóm không làm vì sẽ thay đổi kết quả đã báo cáo và không cần thiết cho kết luận.
+
+**Không nên nói:** “Tất cả GAE đã được kiểm tra đầy đủ”. **Nên nói:** “Test đã phủ bước cuối
+rollout; truncation giữa buffer là xấp xỉ và được ghi rõ là hạn chế.”
+
+### 28. Train có khoảng trống dữ liệu thì kết quả test có đáng tin không?
+
+**Test vẫn liên tục**, nên kết quả test không bị ảnh hưởng trực tiếp bởi gap. Tuy nhiên,
+chuỗi train có **9 khoảng trống > 1 giờ**, lớn nhất kéo dài **469 giờ** (tức **468 giờ thiếu
+dữ liệu**; `2018-08-22 01:00` → `2018-09-10 14:00`). Index vẫn đơn điệu và không trùng, nhưng
+episode lấy mẫu ngẫu nhiên có thể bắc qua khoảng trống, làm quá trình học bị nhiễu. Đây là
+hạn chế của train, không phải của test; không nên nói “dữ liệu liên tục hoàn toàn”.
+
+### 29. Dashboard cảnh báo oracle `pv_hat` — có phải kết quả sai không?
+
+**Không.** Cảnh báo là để nêu đúng **phạm vi diễn giải**: kết quả đúng trong mô phỏng với giả
+định dự báo oracle có nhiễu, nhưng không phải bằng chứng hiệu quả ngoài thực tế. Dashboard vẫn
+đọc trực tiếp từ `results/`; con số không đổi. Khi thuyết trình, nên chủ động nêu cảnh báo này
+trước khi bị hỏi.
+
+### 30. Vì sao không sửa GAE rồi train lại custom PPO?
+
+Vì mục tiêu của đợt hoàn thiện là **giữ nguyên kết quả đã báo cáo** và không đổi logic huấn
+luyện. Sửa GAE truncation sẽ làm custom PPO thay đổi, kéo theo bảng kết quả, hình, dashboard và
+slide; trong khi custom PPO chỉ là baseline tham khảo. Nhóm chọn ghi rõ hạn chế thay vì che
+giấu. Nếu có thêm thời gian, hướng đúng là sửa GAE, thêm test giữa buffer, train lại 5 seed và
+cập nhật toàn bộ kết quả.

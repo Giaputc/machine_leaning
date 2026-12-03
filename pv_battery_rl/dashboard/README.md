@@ -6,6 +6,10 @@ Dashboard tổng quan cho dự án Pin + PV + Học tăng cường.
 > **proxy** để kiểm tra khả năng chuyển bối cảnh (transferability) sang biểu giá
 > TOU Việt Nam. Đây không phải case study đo đạc tại Việt Nam.
 
+> **Giả định dự báo PV:** `pv_hat` trong mô phỏng là **oracle forecast có nhiễu**
+> (thời tiết thực tương lai + nhiễu log-normal), không phải dự báo nhân quả. Kết quả
+> là upper bound theo chất lượng dự báo; dashboard hiển thị cảnh báo này ở đầu trang.
+
 ## Chạy local
 
 Từ thư mục dự án `pv_battery_rl/`:
@@ -32,15 +36,20 @@ streamlit run dashboard/app.py
 
 ## Deploy lên Streamlit Community Cloud
 
-1. Push repo lên GitHub (nhánh đang dùng, ví dụ `giap/main`).
+1. Push repo lên GitHub (nhánh đang dùng, ví dụ `main`).
 2. Vào <https://share.streamlit.io>, đăng nhập bằng GitHub.
 3. Chọn **Create app** → **Yup, I have an app**.
 4. Điền:
    - **Repository**: repo chứa dự án này.
    - **Branch**: nhánh muốn deploy.
    - **Main file path**: `pv_battery_rl/dashboard/app.py` (đường dẫn tính từ gốc repo GitHub).
-5. Trong **Advanced settings**, chọn Python 3.14 (mặc định hiện tại) hoặc 3.12.
+5. Trong **Advanced settings**, chọn phiên bản Python mà Streamlit Cloud đang hỗ trợ
+   (khuyến nghị 3.12 hoặc 3.13; `requirements.txt` đã có điều kiện cho Altair 5/6).
 6. Bấm **Deploy**.
+
+Sau khi push thay đổi mới, mở app → menu **⋮** → **Reboot app** để Streamlit Cloud
+cài lại dependency và nạp code mới. Nếu app báo thiếu package, kiểm tra
+`dashboard/requirements.txt` nằm cùng thư mục với `app.py` và xem log build.
 
 > Streamlit Community Cloud chưa có CLI/API deploy; lần tạo app đầu tiên phải làm
 > trên web. Bạn cần quyền **admin** với repo GitHub; nếu repo thuộc người khác,

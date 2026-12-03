@@ -56,7 +56,8 @@ def check_gae_truncation():
     adv_d, _ = CustomPPO._gae(Dummy(), rew, np.array([0.0, 1.0]), val, 5.0)
     assert np.allclose(adv_t, [7.0, 6.0]), adv_t   # truncation: bootstrap last_v=5
     assert np.allclose(adv_d, [2.0, 1.0]), adv_d   # terminal: không bootstrap
-    print("OK 7: GAE bootstrap đúng tại truncation, dừng tại terminal")
+    print("OK 7: GAE bootstrap ở bước cuối, dừng tại terminal "
+          "(chưa phủ truncation giữa buffer)")
 
 
 def check_data_continuity():
@@ -67,7 +68,8 @@ def check_data_continuity():
     full = ld.reindex(pd.date_range(ld.index.min(), ld.index.max(), freq="1h"))
     lh = full.shift(168).fillna(full.shift(24)).fillna(full.mean())
     assert np.allclose(h["load_hat"].to_numpy(), lh.reindex(h.index).to_numpy(), atol=1e-8)
-    print("OK 8: index liên tục, load_hat không look-ahead")
+    print("OK 8: index đơn điệu/không trùng, load_hat không look-ahead "
+          "(chuỗi có khoảng trống >1h)")
 
 
 def check_rule_residual_zero(te, b):

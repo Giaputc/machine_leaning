@@ -798,7 +798,7 @@ def build_deck(seed_fig: Path, robustness_fig: Path) -> None:
             "Phụ tải, PV, giá TOU, SoC",
             "Dự báo load/PV **6 giờ**",
             "**s ∈ ℝ^(7 + 2H)**",
-            "Không look-ahead",
+            "load_hat nhân quả; pv_hat oracle",
         ],
         [
             "**p ∈ [−100, 100] kW**",
@@ -1091,7 +1091,7 @@ def build_deck(seed_fig: Path, robustness_fig: Path) -> None:
     add_header(s, "07 · Độ bền và giới hạn", "Nhiễu dự báo ít ảnh hưởng; giá 2026 làm MPC vượt lên", 9, "1,5 phút")
     add_footer(s, "1,5 phút")
     add_picture_fit(s, robustness_fig, 0.62, 1.5, 12.1, 4.35)
-    add_text(s, 0.62, 5.92, 12.1, 0.28, "Nguồn: results/robustness_summary.csv và results/robustness.csv. Giá 2026 là zero-shot, chưa huấn luyện lại.", 8.3, False, MUTED)
+    add_text(s, 0.62, 5.92, 12.1, 0.28, "Nguồn: results/robustness_summary.csv và results/robustness.csv. Giá 2026 là zero-shot, chưa huấn luyện lại. pv_hat là oracle có nhiễu, không phải dự báo nhân quả.", 8.3, False, MUTED)
     add_text(s, 0.62, 6.28, 5.9, 0.5, "Nhiễu σ: SAC 0,693 → 0,642; residual/BC gần như phẳng.", 10.5, True, TEAL_DARK)
     add_text(s, 6.75, 6.28, 6.0, 0.5, "Giá 2026: MPC 0,909 > BC 0,780 > rule 0,769 > residual 0,759 > SAC 0,612.", 10.5, True, ROSE)
     add_note(

@@ -18,21 +18,24 @@ quyền chia sẻ của app hoặc đăng nhập bằng tài khoản có quyền
 - [ ] Mở URL bằng tab riêng; đăng nhập nếu app yêu cầu.
 - [ ] Chờ app load xong tab **Tổng quan**; nếu app “sleep”, bấm **Wake up** và đợi 30–60 giây.
 - [ ] Kiểm tra bảng xếp hạng có **LP 4,485**, **rule 4,530**, **SAC 4,608** (đơn vị `×10⁸ đ`).
+- [ ] Xác nhận cảnh báo **oracle `pv_hat`** hiện đầu trang; không ẩn cảnh báo này khi demo.
 - [ ] Mở thử tab **So sánh phương pháp** và **Học & độ bền**; xác nhận biểu đồ render.
 - [ ] Đóng tab **Quản trị**; không bấm trước mặt khán giả vì cần mật khẩu.
 - [ ] Đặt zoom 100–110%, ẩn bookmark, tắt thông báo.
 - [ ] Mở sẵn slide 9 hoặc slide 10 để quay lại nhanh.
 - [ ] Có backup: `slides/de_tai_15.pptx` và `slides/figures/seed_cost.png`,
       `slides/figures/robustness.png`.
+- [ ] Mở sẵn `slides/docs/HUONG_DAN_THUYET_TRINH.md` nếu cần nhắc số liệu.
 
 ## 3. Kịch bản demo 20–30 giây
 
 ### Bước 1 — Tổng quan (8–10 giây)
 
-Mở tab **Tổng quan**, chỉ vào bảng xếp hạng:
+Mở tab **Tổng quan**, chỉ vào bảng xếp hạng và cảnh báo đầu trang:
 
-> “Đây là dashboard đọc trực tiếp từ thư mục `results/`, không phải số nhập tay. LP là cận
-> dưới **4,485**; rule **4,530**; SAC **4,608**.”
+> “Đây là dashboard đọc trực tiếp từ thư mục `results/`, không phải số nhập tay. Cảnh báo
+> đầu trang nhắc rằng `pv_hat` là **oracle có nhiễu**, nên đây là **upper bound** theo chất
+> lượng dự báo. LP là cận dưới **4,485**; rule **4,530**; SAC **4,608**.”
 
 ### Bước 2 — So sánh phương pháp (8–10 giây)
 
@@ -58,8 +61,8 @@ Quay lại slide 10:
 
 | Tab | Có thể chỉ | Ý chính |
 |---|---|---|
-| Tổng quan | KPI, bảng xếp hạng, độ phủ dữ liệu | Bức tranh tổng, không sa vào chi tiết |
-| Dữ liệu & biểu giá | Bảng giá 2026, ghi chú proxy | Nói rõ Bangkok là proxy, không phải Việt Nam |
+| Tổng quan | KPI, bảng xếp hạng, độ phủ dữ liệu | Bức tranh tổng, không sa vào chi tiết; nhắc cảnh báo oracle `pv_hat` |
+| Dữ liệu & biểu giá | Bảng giá 2026, ghi chú proxy, cảnh báo 9 gap | Nói rõ Bangkok là proxy, không phải Việt Nam; test liên tục nhưng train có gap |
 | So sánh phương pháp | Boxplot, bảng 25 seed, phân rã chi phí | Phương sai giữa seed là điểm chính |
 | Học & độ bền | Learning curve, nhiễu, tariff 2026 | SAC nhạy hơn với giá mới; residual/BC bám rule |
 | Mô phỏng nhanh | Rule-based, cân bằng năng lượng | Chỉ mở nếu hỏi “chạy thế nào” |

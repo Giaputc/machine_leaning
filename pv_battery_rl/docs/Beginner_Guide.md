@@ -124,11 +124,11 @@ Mỗi giờ, tác tử nhận một dãy số gọi là `obs` (observation). Tro
 - Giá điện hiện tại.
 - Phụ tải hiện tại.
 - Sản lượng PV hiện tại.
-- Dự báo 6 giờ tới của phụ tải.
-- Dự báo 6 giờ tới của PV.
+- Dự báo 6 giờ tới của phụ tải (`load_hat`, persistence từ quá khứ).
+- Dự báo 6 giờ tới của PV (`pv_hat`, oracle có nhiễu trong mô phỏng).
 - Trạng thái sạc của pin (đang đầy hay cạn).
 
-Lưu ý: tác tử **nhìn thấy dự báo**, không nhìn thấy tương lai thật.
+Lưu ý quan trọng: trong mô phỏng này, `pv_hat` là **oracle forecast có nhiễu**: tại mỗi giờ, giá trị PV tương lai được tính từ thời tiết thực của chính giờ đó rồi thêm nhiễu log-normal. Vì vậy tác tử thực chất thấy PV tương lai gần như chính xác; kết quả là **upper bound** theo chất lượng dự báo, không phải bằng chứng cho triển khai thực tế. Ngược lại, `load_hat` là persistence từ quá khứ nên là nhân quả.
 
 ---
 
@@ -250,7 +250,7 @@ Kết quả trên test:
 | PPO + BC | 4,554e8 | 0,821 |
 | MPC dự báo | 4,564e8 | 0,794 |
 
-Residual gần như bắt kịp rule và vượt MPC dự báo, trong khi vẫn là một policy RL. Đổi lại, vì rule cơ sở dùng phụ tải/PV **hiện tại**, residual và BC ít phụ thuộc vào dự báo tương lai — rất bền khi dự báo nhiễu, nhưng không chứng minh được việc “khai thác dự báo”.
+Residual gần như bắt kịp rule và vượt MPC dự báo, trong khi vẫn là một policy RL. Tuy nhiên, trên test lịch sử 2019, **cả 5/5 seed residual và 5/5 seed BC đều vẫn thua rule**; seed tốt nhất của residual chỉ kém rule 0,0017%. Residual/BC được thêm **sau khi đã xem test**, nên chỉ là **hậu kiểm**, không dùng để chọn mô hình hay tuyên bố vượt rule. Đổi lại, vì rule cơ sở dùng phụ tải/PV **hiện tại**, residual và BC ít phụ thuộc vào dự báo tương lai — rất bền khi dự báo nhiễu, nhưng không chứng minh được việc “khai thác dự báo”.
 
 ---
 
@@ -286,8 +286,8 @@ Kết quả: seed đó thua cả “không làm gì”.
 
 Bằng chứng đơn giản: cùng một tập dữ liệu, cùng thời tiết:
 
-- Quy tắc kinh nghiệm giảm tiền điện từ `4,869e8` xuống `4,307e8`.
-- LP oracle xuống `4,247e8`.
+- Quy tắc kinh nghiệm giảm **tiền điện** (`energy_cost`) từ `4,869e8` xuống `4,307e8`; `adj_cost` tương ứng là `4,530e8` vì còn cộng hao mòn pin và điều chỉnh thế năng cuối kỳ.
+- LP oracle: `energy_cost` xuống `4,247e8`; `adj_cost` tương ứng `4,485e8`.
 - Chỉ các seed RL xấu giữ nguyên `4,869e8`.
 
 Nếu thời tiết là nguyên nhân, quy tắc và LP cũng phải thua. Chúng không thua, nên lỗi nằm ở **chính sách học chưa xong**, không phải thời tiết.
@@ -310,7 +310,7 @@ Lỗi là: mình tính xác suất cũ từ lệnh **trước khi bị cắt**, 
 
 Mạng “đánh giá” (critic) xử lý con số lớn (~80), trong khi mạng “quyết định” (actor) xử lý con số nhỏ (~1). Critic dễ nuốt hết tín hiệu học.
 
-**Ví dụ:** Hai người cùng nói chuyện, một người hét to hơn thì người kia không nghe được. Mình hạ giọng người hét xuống (chuẩn hóa value target) để hai người nói cùng độ to. Có test `OK 7` kiểm chứng truncation.
+**Ví dụ:** Hai người cùng nói chuyện, một người hét to hơn thì người kia không nghe được. Mình hạ giọng người hét xuống (chuẩn hóa value target) để hai người nói cùng độ to. Có test `OK 7` kiểm chứng truncation ở bước cuối; truncation giữa buffer hiện là xấp xỉ, xem `docs/MODEL_CARD.md` mục 6.
 
 ### Khởi tạo orthogonal
 
@@ -364,6 +364,8 @@ Mình làm tương tự:
 - **Masking**: thay cột đó bằng giá trị trung bình.
 
 Nếu hành động hoặc chi phí đổi rõ, tín hiệu đó có ích. Nếu không đổi, tác tử có thể đang bỏ qua nó. Với residual/BC, kết quả gần như không đổi là **dự kiến** vì rule cơ sở dùng phụ tải/PV hiện tại; đây là độ bền có chủ đích, không phải bằng chứng policy khai thác tốt dự báo.
+
+Vì `pv_hat` là oracle có nhiễu, phép permutation/masking chỉ đo mức độ policy **dùng tín hiệu dự báo**, không đo chất lượng của một dự báo nhân quả. Muốn đánh giá triển khai thực tế, cần thay bằng dự báo nhân quả (persistence/AR/Open-Meteo historical forecast) rồi huấn luyện và đánh giá lại.
 
 ---
 

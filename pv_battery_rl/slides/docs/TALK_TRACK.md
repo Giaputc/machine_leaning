@@ -87,6 +87,11 @@ Tổng theo outline khoảng **11 phút**. Nếu ban tổ chức yêu cầu đú
 >
 > Chia thời gian 60/20/20: train **7.601 giờ**, validation **2.534 giờ**, test **2.534 giờ**.
 > Test chỉ dùng một lần để báo cáo.
+>
+> Một chi tiết cần nói đúng: chuỗi train có **9 khoảng trống > 1 giờ**, lớn nhất kéo dài
+> **469 giờ** (tức **468 giờ thiếu dữ liệu**). Index vẫn đơn điệu và không trùng, nhưng
+> episode lấy mẫu ngẫu nhiên có thể bắc qua khoảng trống. Tập test liên tục, nên kết quả
+> test không bị ảnh hưởng trực tiếp; đây là hạn chế của quá trình học, không phải của test.
 
 **Chuyển:** “Với dữ liệu đó, bài toán RL được phát biểu như thế nào?”
 
@@ -95,7 +100,11 @@ Tổng theo outline khoảng **11 phút**. Nếu ban tổ chức yêu cầu đú
 **Nói:**
 
 > Quan sát có **19 chiều**: SoC, giờ dạng sin/cos, cuối tuần, giá hiện tại, phụ tải hiện tại,
-> PV hiện tại, và **6 giờ dự báo** của phụ tải và PV.
+> PV hiện tại, và **6 giờ dự báo** của phụ tải và PV. Trong đó `load_hat` là persistence
+> theo tuần từ quá khứ nên **nhân quả**; còn `pv_hat` là **oracle forecast có nhiễu** —
+> lấy thời tiết thực của giờ tương lai rồi thêm nhiễu log-normal (`sigma=0,15` mặc định),
+> **không phải** dự báo nhân quả. Vì vậy kết quả là **upper bound theo chất lượng dự báo**,
+> không dùng để khẳng định hiệu quả triển khai thực tế.
 >
 > Hành động là công suất pin chuẩn hóa trong **[-1, 1]**, tương ứng **±100 kW**. Pin có dung
 > lượng **300 kWh**, SoC giới hạn **10–90%**, hiệu suất **0,95**, hao mòn **500 đ/kWh**.
@@ -109,6 +118,12 @@ Tổng theo outline khoảng **11 phút**. Nếu ban tổ chức yêu cầu đú
 
 **Nếu bị hỏi:** “Sao không dùng LP làm controller?” → LP cần biết trước cả chuỗi tương lai,
 không nhân quả được; LP chỉ dùng làm cận dưới.
+
+**Nếu bị hỏi:** “`pv_hat` có phải dự báo thật không?” → Không. Đây là **oracle có nhiễu**:
+thời tiết tương lai thực được lấy trước rồi mới thêm nhiễu. Tương quan với PV tương lai
+khoảng **0,985**, MAE khoảng **1,7 kW** so với PV trung bình **15,1 kW**. Vì vậy phải nói
+kết quả là **upper bound**, và muốn đánh giá triển khai thực tế cần thay bằng dự báo nhân quả
+(persistence/AR/Open-Meteo historical forecast) rồi đánh giá rolling-origin.
 
 **Chuyển:** “Nhóm so sánh những tác tử nào, và chống thiên vị seed bằng cách nào?”
 
@@ -200,6 +215,12 @@ ngân sách để không so sánh như cùng số gradient.
 > đủ mạnh để kéo policy khỏi biên. Nhưng đây mới là **giả thuyết**: nhóm chưa làm ablation
 > riêng cho clip, reward scale và hệ số phạt cuối kỳ. Những gì đã kiểm chứng là môi trường
 > hợp lệ và ràng buộc được giữ, không phải “policy đã hội tụ”.
+>
+> Cần nói thêm một giới hạn cài đặt: custom PPO hiện chỉ kiểm tra GAE bootstrap ở **bước
+> cuối rollout**; khi episode bị cắt **giữa buffer**, giá trị trạng thái cuối chưa được lưu
+> riêng trước reset. Đây là **xấp xỉ truncation** đã ghi nhận, nên custom PPO chỉ dùng làm
+> **baseline tham khảo**, không dùng cho kết luận chính. Sửa đầy đủ cần cắt GAE tại biên
+> episode và huấn luyện lại custom PPO.
 
 **Chuyển:** “Vậy khi điều kiện thay đổi, kết quả có bền không?”
 
@@ -219,8 +240,12 @@ ngân sách để không so sánh như cùng số gradient.
 > **5,890 / 0,612**.
 >
 > Giới hạn: proxy Bangkok, một tòa nhà, mô hình PV chưa hiệu chuẩn bằng inverter, 5 seed và
-> chưa có thử nghiệm phần cứng. Nếu triển khai tại Việt Nam cần dữ liệu thật, retrain với
-> biểu giá hiện hành và kiểm tra an toàn pin.
+> chưa có thử nghiệm phần cứng. Quan trọng hơn, `pv_hat` là **oracle forecast có nhiễu**,
+> không phải dự báo nhân quả, nên mọi kết quả là **upper bound theo chất lượng dự báo**.
+> Chuỗi train cũng có **9 khoảng trống > 1 giờ** (lớn nhất 469 giờ, tức 468 giờ thiếu dữ liệu),
+> dù test liên tục. Custom PPO còn dùng xấp xỉ GAE truncation giữa buffer, nên chỉ là baseline
+> tham khảo. Nếu triển khai tại Việt Nam cần dữ liệu thật, dự báo nhân quả/rolling-origin,
+> retrain với biểu giá hiện hành và kiểm tra an toàn pin.
 
 **Chuyển:** “Từ đó, kết luận của nhóm là gì?”
 
@@ -276,14 +301,18 @@ Chỉ mở khi bị hỏi số liệu chi tiết. Các bảng cần nắm:
 - “Bangkok đại diện cho Việt Nam” — sai; chỉ là proxy + transferability.
 - “PPO nói chung kém” — chỉ kết luận trong bài toán, ngân sách và cấu hình này.
 - “LP là baseline công bằng” — LP biết trước tương lai; chỉ là cận dưới.
+- “`pv_hat` là dự báo thật/nhân quả” — sai; đây là **oracle có nhiễu**, kết quả chỉ là upper bound.
+- “Custom PPO đã xử lý đúng mọi truncation” — sai; truncation giữa buffer vẫn là xấp xỉ.
 - “SAC tiết kiệm 67,9%” — phải nói **67,9% dư địa so với LP**, không phải 67,9% hóa đơn.
 - “Giá 2026 là kết quả huấn luyện” — là zero-shot, chưa retrain.
 
 ## 6. Checklist trước giờ
 
 - [ ] Mở `slides/de_tai_15.pptx`, vào **Presenter View**, kiểm tra speaker notes.
+- [ ] Đọc trước `slides/docs/HUONG_DAN_THUYET_TRINH.md` để nắm 3 câu chốt và bảng số liệu.
 - [ ] Mở sẵn `slides/docs/FAQ.md` trên điện thoại hoặc tab ẩn.
 - [ ] Mở sẵn dashboard nếu định demo; xem `DEMO_CHECKLIST.md`.
+- [ ] Nhớ 3 caveat: oracle `pv_hat`, residual/BC là hậu kiểm, GAE truncation của custom PPO.
 - [ ] Có backup PDF/PPTX và ảnh `slides/figures/seed_cost.png`, `robustness.png`.
 - [ ] Tắt thông báo, ẩn bookmark, để chế độ trình bày.
 - [ ] Đồng hồ đặt ở chế độ im lặng; canh mốc 5 phút và 9 phút.

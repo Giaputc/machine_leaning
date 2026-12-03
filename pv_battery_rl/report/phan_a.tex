@@ -668,12 +668,15 @@ OK 3 & Môi trường khớp LP về chi phí. \\
 OK 4 & Tổng reward bằng $-$chi phí hiệu chỉnh. \\
 OK 5 & Gymnasium \texttt{check\_env}. \\
 OK 6 & Custom PPO log-prob tính từ action đã clip. \\
-OK 7 & GAE bootstrap đúng tại truncation, dừng tại terminal. \\
-OK 8 & Dữ liệu liên tục, \texttt{load\_hat} không look-ahead. \\
+OK 7 & GAE dừng tại terminal; kiểm tra bootstrap ở bước cuối (chưa phủ truncation giữa buffer). \\
+OK 8 & Index đơn điệu, không trùng; test liên tục, train có lỗ hổng dữ liệu; \texttt{load\_hat} không look-ahead. \\
 OK 9 & Residual bằng 0 trùng khít rule. \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\paragraph{Phạm vi của test GAE.}
+Test OK 7 chỉ kiểm tra bước cuối của rollout. Bản cài đặt custom PPO hiện chưa lưu riêng $V(s_T)$ trước khi reset khi truncation xảy ra giữa buffer; vì vậy bước kế tiếp có thể dùng giá trị của trạng thái reset thay vì trạng thái cuối episode. Đây là xấp xỉ được ghi nhận, không ảnh hưởng đến các kết luận chính (custom PPO chỉ là baseline tham khảo); sửa đầy đủ cần cắt GAE tại biên episode và huấn luyện lại custom PPO.
 
 \subsection{Lệnh huấn luyện}
 \begin{lstlisting}[language=sh]

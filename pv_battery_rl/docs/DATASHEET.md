@@ -33,7 +33,7 @@ Sinh tự động ngày 2026-12-03
 
 ## 4. PV
 - Không có số liệu biến tần. Sản lượng 'thật' = mô hình vật lý, kWp = 100.0 (hoặc chuỗi PVGIS nếu dùng). Hồi quy học từ bức xạ → công suất.
-- Dự báo đầu vào cho tác tử: nhiễu log-normal nhân lên bức xạ theo ngày và giờ với `sigma = 0.15`, `seed = 0` (`scripts/build_dataset.py`); chỉ lưu `pv_hat`, không lưu `load` nhiễu.
+- Dự báo đầu vào cho tác tử: `pv_hat` là **oracle forecast có nhiễu** — lấy bức xạ thực tại đúng giờ tương lai rồi nhân nhiễu log-normal theo ngày và giờ với `sigma = 0.15`, `seed = 0` (`scripts/build_dataset.py`); chỉ lưu `pv_hat`, không lưu `load` nhiễu. Đây không phải dự báo nhân quả; chi tiết và hệ quả xem `docs/MODEL_CARD.md` mục 3 và 6.
 
 ## 5. Bảng ghép theo giờ
 - 12669 giờ, 2018-07-01 00:00:00 → 2019-12-31 23:00:00; cột: load, pv, pv_hat, load_hat, price, sell

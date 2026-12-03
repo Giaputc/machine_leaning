@@ -20,11 +20,13 @@ Bộ tài liệu chi tiết nằm trong `slides/docs/`:
 
 | File | Dùng khi nào |
 |---|---|
-| [`docs/TALK_TRACK.md`](docs/TALK_TRACK.md) | Script từng slide, thời lượng, câu chuyển ý, phương án cắt còn 5/2 phút |
-| [`docs/FAQ.md`](docs/FAQ.md) | Câu hỏi thường gặp khi bảo vệ: proxy Bangkok, LP, PPO lưỡng cực, residual, giá 2026 |
+| [`docs/HUONG_DAN_THUYET_TRINH.md`](docs/HUONG_DAN_THUYET_TRINH.md) | **Bản tổng hợp mới nhất**: 3 câu chốt, bảng số liệu, script 10/5/2 phút, Q&A nhanh, checklist |
+| [`docs/TALK_TRACK.md`](docs/TALK_TRACK.md) | Script từng slide chi tiết, thời lượng, câu chuyển ý, phương án cắt còn 5/2 phút |
+| [`docs/FAQ.md`](docs/FAQ.md) | Câu hỏi thường gặp khi bảo vệ: proxy Bangkok, LP, PPO lưỡng cực, residual, oracle `pv_hat`, GAE, giá 2026 |
 | [`docs/DEMO_CHECKLIST.md`](docs/DEMO_CHECKLIST.md) | Checklist trước giờ, kịch bản demo 20–30 giây, fallback khi Streamlit lỗi/login |
 
-Gợi ý: đọc `TALK_TRACK.md` trước, `FAQ.md` sau, và mở `DEMO_CHECKLIST.md` trước giờ G.
+Gợi ý: đọc `HUONG_DAN_THUYET_TRINH.md` trước để nắm khung, sau đó `TALK_TRACK.md` để tập nói,
+mở `FAQ.md` khi ôn câu hỏi và `DEMO_CHECKLIST.md` trước giờ G.
 Nếu bắt buộc đúng 10 phút, bỏ phần demo ở slide 10.
 
 ## Nội dung và thời lượng
@@ -86,3 +88,8 @@ Nếu dùng PowerPoint, chọn **Export → Create PDF/XPS**.
 
 Residual PPO và PPO + BC được thêm **sau khi đã quan sát test**, nên chỉ là phân tích hậu kiểm.
 Không dùng các kết quả này để chọn mô hình chính thức hoặc tuyên bố vượt rule.
+
+Trong môi trường mô phỏng, `pv_hat` là **oracle forecast có nhiễu** (thời tiết thực tương lai
++ nhiễu log-normal `sigma=0,15`), không phải dự báo nhân quả; vì vậy kết quả là **upper bound**
+theo chất lượng dự báo. Custom PPO còn dùng xấp xỉ GAE truncation giữa buffer và chỉ nên xem là
+baseline tham khảo. Chi tiết trong `docs/FAQ.md` mục E và `../docs/MODEL_CARD.md`.

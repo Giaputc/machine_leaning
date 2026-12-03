@@ -2,6 +2,8 @@
 
 > **Lưu ý về phạm vi dữ liệu**: phụ tải CU-BEMS là của một tòa nhà ở Bangkok (Thái Lan), được dùng làm **proxy** cho phụ tải văn phòng và để kiểm tra khả năng chuyển bối cảnh (transferability) sang biểu giá TOU Việt Nam. Đây **không phải** case study đo đạc tại Việt Nam; kết quả không đại diện cho chi phí thực tế của một tòa nhà cụ thể ở Việt Nam.
 
+> **Lưu ý về dự báo PV**: trong môi trường mô phỏng, `pv_hat` là **oracle forecast có nhiễu** — được tính từ thời tiết thực của các giờ tương lai rồi thêm nhiễu log-normal (`sigma=0.15` mặc định), không phải dự báo nhân quả chỉ dùng thông tin có tại thời điểm `t`. Vì vậy kết quả là **upper bound có điều kiện theo chất lượng dự báo**, không dùng để khẳng định hiệu quả triển khai thực tế. `load_hat` là persistence từ quá khứ nên là nhân quả. Chi tiết xem `docs/MODEL_CARD.md` mục 3 và 6.
+
 ## Cấu trúc thư mục
 ```text
 pv_battery_rl/
@@ -30,7 +32,8 @@ streamlit run dashboard/app.py
 ```
 
 Deploy lên Streamlit Community Cloud: chọn repo, branch, main file
-`pv_battery_rl/dashboard/app.py` (đường dẫn từ gốc repo GitHub).
+`pv_battery_rl/dashboard/app.py` (đường dẫn từ gốc repo GitHub). Sau khi push thay
+đổi, mở app → **⋮** → **Reboot app** để nạp code/dependency mới.
 Dashboard có 8 tab, gồm **Phân tích chuyên sâu**, **Mô hình & siêu tham số** và
 tab **Quản trị** được bảo vệ bằng mật khẩu cấu hình qua Streamlit secrets.
 Xem hướng dẫn chi tiết trong `dashboard/README.md`.
@@ -61,8 +64,16 @@ pip install -r requirements.txt
 # 1. Kiểm thử logic (dữ liệu giả lập)
 python tests/test_pipeline.py
 
-# 2. Làm sạch phụ tải CU-BEMS (ví dụ Tầng 1)
-python scripts/clean_cubems.py --floor data/raw/2018Floor1.csv,data/raw/2019Floor1.csv --out data/processed/load_hourly.csv
+# 2. Làm sạch phụ tải CU-BEMS (tổng 7 tầng, 2018-2019)
+python scripts/clean_cubems.py `
+  --floor data/raw/2018Floor1.csv,data/raw/2019Floor1.csv `
+  --floor data/raw/2018Floor2.csv,data/raw/2019Floor2.csv `
+  --floor data/raw/2018Floor3.csv,data/raw/2019Floor3.csv `
+  --floor data/raw/2018Floor4.csv,data/raw/2019Floor4.csv `
+  --floor data/raw/2018Floor5.csv,data/raw/2019Floor5.csv `
+  --floor data/raw/2018Floor6.csv,data/raw/2019Floor6.csv `
+  --floor data/raw/2018Floor7.csv,data/raw/2019Floor7.csv `
+  --out data/processed/load_hourly.csv
 
 # 3. Tải thời tiết Bangkok 2017-2019 (Open-Meteo) -> ghi ngày truy cập vào docs/DATASHEET.md
 python scripts/fetch_weather.py
@@ -105,9 +116,9 @@ python scripts/plot_learning.py
 python scripts/make_summary_tables.py > results/summary_tables.txt
 ```
 
-> Kết quả báo cáo dùng bản đầy đủ: custom PPO, PPO, residual PPO và PPO + BC 300.000 bước; SAC 150.000 bước (5 seed), dùng **đúng cấu hình tốt nhất trên `val`** (`results/val_tuning.csv`, `results/best_configs.json`): custom `clip=0.2, ent=0.01`; PPO `clip=0.2, ent=0.0`; SAC `lr=1e-4, train_freq=1` (150k gradient steps, chạy lâu hơn nhưng không đổi cấu hình vì thời gian). Trước khi huấn luyện đã sửa PPO tự cài: log-prob tính từ action đã clip, khởi tạo orthogonal, chuẩn hóa value target, bootstrap GAE đúng tại truncation — kiểm chứng ở `tests/test_pipeline.py` (OK 6–8), thêm OK 9 xác nhận residual = 0 trùng khít rule.
+> Kết quả báo cáo dùng bản đầy đủ: custom PPO, PPO, residual PPO và PPO + BC 300.000 bước; SAC 150.000 bước (5 seed), dùng **đúng cấu hình tốt nhất trên `val`** (`results/val_tuning.csv`, `results/best_configs.json`): custom `clip=0.2, ent=0.01`; PPO `clip=0.2, ent=0.0`; SAC `lr=1e-4, train_freq=1` (150k gradient steps, chạy lâu hơn nhưng không đổi cấu hình vì thời gian). Trước khi huấn luyện đã sửa PPO tự cài: log-prob tính từ action đã clip, khởi tạo orthogonal, chuẩn hóa value target; GAE bootstrap ở bước cuối đã được kiểm tra, còn truncation giữa buffer là xấp xỉ và chưa có test — kiểm chứng ở `tests/test_pipeline.py` (OK 6–8), thêm OK 9 xác nhận residual = 0 trùng khít rule.
 
-> **Kết quả chính**: PPO residual đạt `adj_cost = 4.540e8 ± 1.526e6`, saving/LP `0.857 ± 0.040`; PPO + BC đạt `4.554e8 ± 1.579e6`, saving `0.821 ± 0.041`. Cả hai đều vượt MPC dự báo (`4.564e8`, saving `0.794`) và chỉ còn cách rule (`4.530e8`, saving `0.882`) khoảng 0,2–0,5%. SAC đạt `4.608e8` (saving `0.679`); custom/PPO học từ đầu vẫn kém ổn định. `scripts/diagnose_policy.py` tách `adj_cost` thành năng lượng + hao mòn + phạt SoC cuối. Lưu ý `ent_coef=0.01` chỉ hơn `0.0` 0,04% ở 30k bước nhưng làm custom PPO kém ở 300k bước — được báo cáo trung thực. Bảng báo cáo dùng `adj_cost`; `run_baselines.py` in cả `cost` và `adj_cost`. `--synthetic` chỉ để thử mã, không dùng cho báo cáo.
+> **Kết quả chính**: PPO residual đạt `adj_cost = 4.540e8 ± 1.526e6`, saving/LP `0.857 ± 0.040`; PPO + BC đạt `4.554e8 ± 1.579e6`, saving `0.821 ± 0.041`. Cả hai đều vượt MPC dự báo (`4.564e8`, saving `0.794`) và chỉ còn cách rule (`4.530e8`, saving `0.882`) khoảng 0,2–0,5%. Tuy nhiên, trên test lịch sử 2019, **cả 5/5 seed residual và 5/5 seed BC đều thua rule**; seed tốt nhất của residual (seed 1) vẫn cao hơn rule đúng 0,0017%. Residual/BC được thêm **sau khi đã xem test**, nên chỉ là **hậu kiểm**, không dùng để chọn mô hình hay tuyên bố vượt rule. SAC đạt `4.608e8` (saving `0.679`); custom/PPO học từ đầu vẫn kém ổn định. `scripts/diagnose_policy.py` tách `adj_cost` thành năng lượng + hao mòn + phạt SoC cuối. Lưu ý `ent_coef=0.01` chỉ hơn `0.0` 0,04% ở 30k bước nhưng làm custom PPO kém ở 300k bước — được báo cáo trung thực. Bảng báo cáo dùng `adj_cost`; `run_baselines.py` in cả `cost` và `adj_cost`. `--synthetic` chỉ để thử mã, không dùng cho báo cáo.
 Hoặc chạy một lượt bằng `.\scripts\reproduce.ps1`. Trên Linux/macOS có thể dùng `PY=/duong/dan/venv/bin/python bash scripts/regenerate_results.sh` (script này giả định `tune_val.py` đã xong và huấn luyện lại cả 5 tác tử, gồm BC + residual).
 `--synthetic` ở `run_baselines.py` / `train_sb3.py` chỉ dùng dữ liệu giả để thử mã, KHÔNG dùng cho báo cáo.
 

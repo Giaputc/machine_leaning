@@ -658,12 +658,15 @@ OK 3 & Môi trường khớp LP về chi phí. \\
 OK 4 & Tổng reward bằng $-$chi phí hiệu chỉnh. \\
 OK 5 & Gymnasium \texttt{check\_env}. \\
 OK 6 & Custom PPO log-prob tính từ action đã clip. \\
-OK 7 & GAE bootstrap đúng tại truncation, dừng tại terminal. \\
-OK 8 & Dữ liệu liên tục, \texttt{load\_hat} không look-ahead. \\
+OK 7 & GAE dừng tại terminal; kiểm tra bootstrap ở bước cuối (chưa phủ truncation giữa buffer). \\
+OK 8 & Index đơn điệu, không trùng; test liên tục, train có lỗ hổng dữ liệu; \texttt{load\_hat} không look-ahead. \\
 OK 9 & Residual bằng 0 trùng khít rule. \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\paragraph{Phạm vi của test GAE.}
+Test OK 7 chỉ kiểm tra bước cuối của rollout. Bản cài đặt custom PPO hiện chưa lưu riêng $V(s_T)$ trước khi reset khi truncation xảy ra giữa buffer; vì vậy bước kế tiếp có thể dùng giá trị của trạng thái reset thay vì trạng thái cuối episode. Đây là xấp xỉ được ghi nhận, không ảnh hưởng đến các kết luận chính (custom PPO chỉ là baseline tham khảo); sửa đầy đủ cần cắt GAE tại biên episode và huấn luyện lại custom PPO.
 
 \subsection{Lệnh huấn luyện}
 \begin{lstlisting}[language=sh]
@@ -1679,13 +1682,14 @@ Tóm tắt quy trình làm sạch phụ tải CU-BEMS (\texttt{clean\_cubems.py}
 \section{Mô hình hệ thống: PV và Pin}
 \begin{itemize}
   \item \textbf{Hồi quy PV} (\texttt{pv\_model.py}): đánh giá trên 30\% dữ liệu cuối theo thời gian: $\text{MAE} = 0.070$ kW, $\text{RMSE} = 0.128$ kW, $\text{nRMSE} = 0.0019$ (sản lượng chuẩn từ mô hình vật lý; chưa có số liệu biến tần để hiệu chuẩn).
+  \item \textbf{Giả định dự báo PV trong môi trường} (\texttt{build\_dataset.py}): \texttt{pv\_hat} là \emph{oracle forecast có nhiễu}, không phải dự báo nhân quả. Tại mỗi giờ $t$, giá trị \texttt{pv\_hat} cho $t+k$ được tính từ thời tiết thực tại $t+k$ rồi nhân nhiễu log-normal ($\sigma = 0{,}15$ mặc định). Hệ quả là agent thấy PV tương lai gần như chính xác (tương quan $\approx 0{,}985$; MAE $\approx 1{,}7$ kW so với PV trung bình $\approx 15{,}1$ kW). Kết quả vì thế là \emph{upper bound} theo chất lượng dự báo, không dùng để khẳng định hiệu quả triển khai thực tế. Ngược lại, \texttt{load\_hat} là persistence từ quá khứ nên nhân quả.
   \item \textbf{Mô hình pin} (\texttt{battery.py}): $E = 300$ kWh, $P = 100$ kW, $\eta_c = \eta_d = 0.95$, $s \in [0.1E, 0.9E]$, $\kappa = 500$ đ/kWh.
 \end{itemize}
 
 \section{Huấn luyện tác tử và chuẩn so sánh}
 \begin{itemize}
   \item Chia tập theo thời gian 60/20/20: train $2018$-$07$-$01$ 00:00--$2019$-$06$-$03$ 10:00 (7.601 h), validation $2019$-$06$-$03$ 11:00--$2019$-$09$-$17$ 09:00 (2.534 h), test $2019$-$09$-$17$ 10:00--$2019$-$12$-$31$ 23:00 (2.534 h).
-  \item Tuning nhẹ trên tập validation với 1 hạt giống và ngân sách rút gọn qua \texttt{scripts/tune\_val.py} (kết quả \texttt{results/val\_tuning.csv}, cấu hình chọn \texttt{results/best\_configs.json}); sau đó huấn luyện lại 5 hạt giống với \emph{đúng} cấu hình tốt nhất: custom \texttt{clip=0.2, ent=0.01}, PPO \texttt{clip=0.2, ent=0.0}, SAC \texttt{lr=1e-4, train\_freq=1}. Residual dùng cấu hình PPO và khởi tạo action head bằng 0; BC được huấn luyện riêng trên train rồi khởi tạo PPO. Tập test không được dùng trong bước chọn cấu hình; SAC giữ cấu hình tốt nhất dù tốn 150k lần cập nhật gradient. PPO tự cài đã được sửa log-prob theo action đã clip, khởi tạo orthogonal và chuẩn hóa value target (kiểm chứng ở test OK 6--8).
+  \item Tuning nhẹ trên tập validation với 1 hạt giống và ngân sách rút gọn qua \texttt{scripts/tune\_val.py} (kết quả \texttt{results/val\_tuning.csv}, cấu hình chọn \texttt{results/best\_configs.json}); sau đó huấn luyện lại 5 hạt giống với \emph{đúng} cấu hình tốt nhất: custom \texttt{clip=0.2, ent=0.01}, PPO \texttt{clip=0.2, ent=0.0}, SAC \texttt{lr=1e-4, train\_freq=1}. Residual dùng cấu hình PPO và khởi tạo action head bằng 0; BC được huấn luyện riêng trên train rồi khởi tạo PPO. Tập test không được dùng trong bước chọn cấu hình; SAC giữ cấu hình tốt nhất dù tốn 150k lần cập nhật gradient. PPO tự cài đã được sửa log-prob theo action đã clip, khởi tạo orthogonal và chuẩn hóa value target (kiểm chứng ở test OK 6--7; xem lưu ý về phạm vi test GAE ở mục Kiểm thử).
   \item Chuẩn so sánh: Không pin, Quy tắc kinh nghiệm, MPC với dự báo thực tế, MPC hoàn hảo, và LP biết trước tương lai.
 \end{itemize}
 
@@ -1713,7 +1717,7 @@ LP Oracle (cận dưới) & $4.485\times10^8$ & 1.000 & 1.000 & 79.9 \\
 \footnotesize
 \textbf{Ghi chú về chỉ số và ngân sách.} \texttt{adj\_cost} $=$ \texttt{cost} $-\,v_{\text{term}}(s_{\text{cuối}}-s_0)$, trong khi \texttt{cost} $=$ chi phí điện $+$ hao mòn. Vì vậy \texttt{run\_baselines.py} in ra $4.532$ (rule), $4.566$ (MPC) và $4.487$ ($\times10^8$ đ, cột \texttt{cost}), còn bảng dùng lần lượt $4.530$, $4.564$ và $4.485$ (cột \texttt{adj\_cost}); mọi tỷ lệ tiết kiệm đều được tính từ \texttt{adj\_cost}. Custom, PPO, residual và BC dùng 300.000 bước tương tác; SAC dùng 150.000 bước. Số lần cập nhật gradient không bằng nhau: PPO cập nhật theo batch 2.048 bước, còn SAC cập nhật một gradient sau \emph{mỗi} bước (\texttt{train\_freq=1}, tức 150.000 lần). Thứ hạng vì thế cần đọc cùng ghi chú này, không phải so sánh công bằng về số gradient.\normalsize
 
-Kết quả RL có độ phân tán lớn giữa các hạt giống. PPO tự cài trung bình còn tệ hơn không pin (`adj_cost` $4.954\times10^8$) vì 3/5 seed kết thúc ở biên SoC; PPO/SB3 có 2/5 seed gần như không dùng pin, kéo trung bình xuống. SAC ổn định hơn (trung bình $4.608\times10^8$, median $4.604\times10^8$, độ lệch chuẩn $0.026\times10^8$) nhưng vẫn thua quy tắc. Hai biến thể dùng quy tắc làm prior cải thiện rõ rệt: \textbf{PPO residual} đạt trung bình $4.540\times10^8$, median $4.534\times10^8$, tỷ lệ tiết kiệm $0{,}857$; chỉ cao hơn quy tắc $0{,}2\%$ và tốt hơn MPC dự báo ($4.564\times10^8$), nhưng seed 3 vẫn kém rule ($4.567$ so với $4.530$). \textbf{PPO + BC} đạt $4.554\times10^8$ ($0{,}821$). Cơ chế residual là $a_{\text{env}} = \operatorname{clip}(a_{\text{rule}} + \alpha a_\theta, -1, 1)$ với $\alpha=0{,}25$: policy chỉ học phần hiệu chỉnh quanh hành vi rule, nên không rơi vào nghiệm xả cạn/đứng im như policy học từ đầu. BC được huấn luyện trên các episode rule có nhiễu nhẹ trên tập train, sau đó PPO tinh chỉnh toàn bộ policy. Không dùng test để chọn biến thể hay cấu hình.
+Kết quả RL có độ phân tán lớn giữa các hạt giống. PPO tự cài trung bình còn tệ hơn không pin (`adj_cost` $4.954\times10^8$) vì 3/5 seed kết thúc ở biên SoC; PPO/SB3 có 2/5 seed gần như không dùng pin, kéo trung bình xuống. SAC ổn định hơn (trung bình $4.608\times10^8$, median $4.604\times10^8$, độ lệch chuẩn $0.026\times10^8$) nhưng vẫn thua quy tắc. Hai biến thể dùng quy tắc làm prior cải thiện rõ rệt: \textbf{PPO residual} đạt trung bình $4.540\times10^8$, median $4.534\times10^8$, tỷ lệ tiết kiệm $0{,}857$; trung bình chỉ cao hơn quy tắc $0{,}22\%$ và tốt hơn MPC dự báo ($4.564\times10^8$). \textbf{PPO + BC} đạt $4.554\times10^8$ ($0{,}821$). Tuy nhiên, trên tập test lịch sử 2019, \emph{cả 5/5 seed của residual và 5/5 seed của BC đều có \texttt{adj\_cost} cao hơn rule}; seed tốt nhất của residual (seed 1, $4.53049958\times10^8$) vẫn cao hơn rule ($4.53042144\times10^8$) đúng $0{,}0017\%$. Đây là kết quả \textbf{hậu kiểm}: residual/BC được thêm sau khi nhóm đã quan sát test, nên không dùng để chọn mô hình, không dùng để tuyên bố vượt rule và không thay đổi kết luận chính. Cơ chế residual là $a_{\text{env}} = \operatorname{clip}(a_{\text{rule}} + \alpha a_\theta, -1, 1)$ với $\alpha=0{,}25$: policy chỉ học phần hiệu chỉnh quanh hành vi rule, nên không rơi vào nghiệm xả cạn/đứng im như policy học từ đầu. BC được huấn luyện trên các episode rule có nhiễu nhẹ trên tập train, sau đó PPO tinh chỉnh toàn bộ policy. Không dùng test để chọn biến thể hay cấu hình.
 
 Nguyên nhân custom PPO regress: `ent_coef=0.01` chỉ hơn `0.0` khoảng $0{,}04\%$ ở 30k bước trên `val`, nhưng ở 300k bước gây `clip_fraction` $0{,}49$--$0{,}66$; đây là caveat của tuning ngắn hạn. Cần phân biệt hai loại bằng chứng: \texttt{tests/test\_pipeline.py} xác nhận \emph{môi trường hợp lệ} (ràng buộc được giữ, chi phí không vượt cận LP, residual bằng 0 trùng khít rule), còn nhận định \emph{chưa hội tụ} được suy từ Hình~\ref{fig:learning}: thưởng trung bình 20 episode cuối cao hơn 20 episode đầu nhưng đường cong vẫn chưa tạo plateau rõ và dải $\pm 1$ độ lệch chuẩn còn rộng. Đây là hệ quả của ngân sách huấn luyện và tuning ngắn hạn, không phải kết luận đã hội tụ.
 
@@ -1753,7 +1757,7 @@ Giá 2026 (zero-shot) & 6.226 / $-0.114$ & 6.037 / 0.294 & 5.890 / 0.612 & 5.822
 \end{tabular}}
 \end{table}
 
-Chi phí của các tác tử gần như không đổi khi $\sigma$ tăng từ 0 lên 0.3 (biến động dưới $0{,}5\%$; SAC khoảng $0{,}4\%$), chứng tỏ chính sách học được không nhạy với mức nhiễu log-normal đã xét. Residual PPO và PPO + BC gần như bất biến vì hành vi cơ sở (rule) dùng phụ tải và PV hiện tại, không dựa vào \texttt{pv\_hat}; đây là lợi thế độ bền nhưng cũng là giới hạn về khả năng khai thác dự báo. Ngược lại, MPC dự báo suy giảm rõ từ 0.819 xuống 0.750 tỷ lệ tiết kiệm, trong khi quy tắc kinh nghiệm và LP oracle giữ nguyên. Lưu ý: các cột $\sigma$ dựng lại \texttt{pv\_hat} trên riêng tập test, nên không trùng khít bảng chính (dựng trên toàn chuỗi); chỉ nên so sánh xu hướng tương đối.
+Chi phí của các tác tử gần như không đổi khi $\sigma$ tăng từ 0 lên 0.3 (biến động dưới $0{,}5\%$; SAC khoảng $0{,}4\%$), chứng tỏ chính sách học được không nhạy với mức nhiễu log-normal đã xét. Residual PPO và PPO + BC gần như bất biến vì hành vi cơ sở (rule) dùng phụ tải và PV hiện tại, không dựa vào \texttt{pv\_hat}; đây là lợi thế độ bền nhưng cũng là giới hạn về khả năng khai thác dự báo. Ngược lại, MPC dự báo suy giảm rõ từ 0.819 xuống 0.750 tỷ lệ tiết kiệm, trong khi quy tắc kinh nghiệm và LP oracle giữ nguyên. Lưu ý: các cột $\sigma$ dựng lại \texttt{pv\_hat} trên toàn chuỗi rồi mới chia test (cùng quy trình với bảng chính), nên $\sigma=0{,}15$ trùng khít bảng chính; chỉ mức nhiễu thay đổi. Đây là nhiễu log-normal quanh \emph{oracle} PV tương lai, không phải sai số của một dự báo nhân quả; vì vậy chỉ nên so sánh xu hướng tương đối.
 
 \subsection{Độ bền khi biểu giá điện thay đổi}
 Đánh giá zero-shot các tác tử trên tập kiểm tra với biểu giá hiện hành theo QĐ 2892/QĐ-BCT (hiệu lực 01/11/2026) và khung giờ QĐ 963/QĐ-BCT (hiệu lực 22/04/2026), so với biểu giá lịch sử QĐ 4495/QĐ-BCT và QĐ 648/QĐ-BCT dùng lúc huấn luyện. Cần phân biệt với sự khác biệt giữa tập train (chủ yếu QĐ 4495) và val/test (QĐ 648): tỷ lệ giá giữa hai chế độ chỉ cao hơn đúng $8{,}36\%$ ở mọi bậc, nên $price/\max(price)$ không đổi và chỉ $r_{\text{scale}}$ thay đổi.
@@ -1762,6 +1766,27 @@ Chi phí tuyệt đối tăng khoảng $26{,}8\%$ do mặt bằng giá mới cao
 
 \subsection{Kiểm chứng tín hiệu dự báo và khoảng tin cậy}
 Để tránh kết luận sai từ việc ``chi phí gần như không đổi khi đổi $\sigma$'', \texttt{scripts/run\_importance.py} can thiệp trực tiếp vào observations: xáo trộn ngẫu nhiên hoặc thay bằng giá trị trung bình của \texttt{pv\_hat} và \texttt{load\_hat}, rồi đo đồng thời thay đổi hành động và chi phí. \texttt{scripts/run\_robustness.py} cũng ghi từng hạt giống, từng khối 168 giờ, kèm median và bootstrap $95\%$ cho trung bình chi phí (resample 5 seed và resample 15 tuần). Cách trình bày này phân biệt rõ ``độ nhạy thấp của policy'' với ``policy không dùng tín hiệu dự báo''. Với residual/BC, can thiệp \texttt{pv\_hat}/\texttt{load\_hat} gần như không đổi chi phí vì hành vi cơ sở rule dùng phụ tải và PV hiện tại; đây là độ bền có chủ đích, không phải bằng chứng policy khai thác tốt dự báo. Ngược lại, SAC phản ứng rõ khi hoán vị \texttt{pv\_hat} (chi phí tăng trung bình $12{,}3\%$), cho thấy policy có dùng tín hiệu dự báo dù chi phí ít thay đổi khi chỉ tăng $\sigma$. Số liệu cụ thể xem \texttt{results/importance.csv} và \texttt{results/robustness\_summary.csv}.
+
+% =====================================================================
+\chapter{Kết luận và tổng kết}
+\section{Tóm tắt kết quả đã thực hiện}
+Báo cáo đã hoàn thành bốn nhóm nội dung. Thứ nhất, Phần~A cài đặt từ đầu Actor--Critic, GAE và PPO, kèm môi trường Pin--PV--Phụ tải, pin, biểu giá TOU và các chuẩn so sánh. Thứ hai, Phần~B trình bày các chứng minh nền tảng về trust region, cận cải thiện đơn điệu, GAE và quan hệ với LP. Thứ ba, Phần~C gồm bốn bài tập kiểm chứng số học: tính tay $\delta_t$/$\hat A_t$, đồ thị $L^{\mathrm{CLIP}}$, KL Gauss đa biến bằng Monte Carlo, và khảo sát độ nhạy của PPO theo $\epsilon$ trên Pendulum. Thứ tư, Phần~D xây dựng pipeline dữ liệu CU-BEMS + Open-Meteo, huấn luyện 5 hạt giống cho custom PPO, PPO/SB3, SAC/SB3, residual PPO và PPO + BC, đánh giá độ bền theo nhiễu dự báo và biểu giá 2026, kèm dashboard và bộ slide thuyết trình.
+
+\section{Những kết luận chính}
+\begin{itemize}
+  \item \textbf{Môi trường và cận tối ưu hợp lệ.} Kiểm thử xác nhận ràng buộc SoC/công suất được giữ, chi phí không vượt cận LP, và residual bằng $0$ trùng khít rule. LP oracle chỉ giảm $7{,}9\%$ so với không pin, cho thấy dư địa tiết kiệm của bài toán là hữu hạn.
+  \item \textbf{Rule rất mạnh trong cấu trúc TOU này.} Quy tắc kinh nghiệm đạt $4{,}530\times10^8$ đ, tương đương $88{,}2\%$ dư địa LP. Vì vậy mọi so sánh phải đặt trong bối cảnh dư địa nhỏ, không phải ``RL kém'' một cách tuyệt đối.
+  \item \textbf{RL thuần chưa vượt rule.} SAC ổn định nhất trong nhóm học từ đầu với $4{,}608\times10^8$ đ (saving $0{,}679$, tức $67{,}9\%$ dư địa), nhưng vẫn cao hơn rule. Custom PPO và PPO/SB3 có phương sai lớn; một số seed rơi vào nghiệm xả cạn/đứng im và tệ hơn cả không pin.
+  \item \textbf{Residual và BC là hậu kiểm, không phải kết quả chính.} Hai biến thể dùng rule làm prior đạt $4{,}540\times10^8$ và $4{,}554\times10^8$ đ, sát rule hơn hẳn RL thuần. Tuy nhiên, trên test lịch sử 2019, \emph{cả 5/5 seed residual và 5/5 seed BC đều thua rule}; seed tốt nhất của residual chỉ kém $0{,}0017\%$. Vì residual/BC được thêm sau khi nhóm đã xem test, các kết quả này chỉ dùng để phân tích hậu kiểm, không dùng để chọn mô hình hay tuyên bố vượt rule.
+  \item \textbf{Độ bền phụ thuộc cơ chế.} SAC ít nhạy với mức nhiễu $\sigma$ nhưng phản ứng rõ khi hoán vị \texttt{pv\_hat}; residual/BC bất biến vì dựa trên rule dùng phụ tải/PV hiện tại. Dưới biểu giá 2026, MPC vượt lên ($5{,}752\times10^8$ đ) và BC chỉ nhỉnh hơn rule $0{,}087\%$; đây vẫn là so sánh hậu kiểm, chưa đủ để kết luận triển khai.
+  \item \textbf{Phạm vi dữ liệu.} CU-BEMS Bangkok là \emph{proxy} cho phụ tải văn phòng; việc áp biểu giá Việt Nam kiểm tra \emph{transferability}, không phải case study đo đạc tại Việt Nam. Kết quả không đại diện cho chi phí thực tế của một tòa nhà cụ thể.
+\end{itemize}
+
+\section{Hạn chế}
+Các hạn chế chính gồm: (i) chưa có bộ phụ tải tòa nhà Việt Nam đủ dài và có consent, nên phải dùng proxy; (ii) sản lượng PV lấy từ mô hình vật lý, chưa hiệu chuẩn bằng dữ liệu biến tần thực tế; (iii) bước thời gian 1 giờ, chưa mô hình hóa ràng buộc ba pha, điện áp, tần số hay giới hạn công suất lưới; (iv) ngân sách huấn luyện ngắn, đường cong học chưa plateau, tuning chỉ dùng 1 seed và ngân sách rút gọn; (v) residual/BC là hậu kiểm và chưa có kiểm định thống kê chính thức; (vi) chưa thử nghiệm trên phần cứng hay dữ liệu vận hành thời gian thực; (vii) \texttt{pv\_hat} là oracle forecast có nhiễu, không phải dự báo nhân quả, nên kết quả là upper bound theo chất lượng dự báo; (viii) chuỗi train có 9 khoảng trống $>1$ giờ (lớn nhất 469 giờ, tức 468 giờ thiếu dữ liệu), dù test liên tục; (ix) custom PPO dùng xấp xỉ bootstrap truncation giữa buffer và chỉ được xem là baseline tham khảo.
+
+\section{Hướng phát triển}
+Các hướng tiếp theo gồm: thu thập phụ tải tòa nhà Việt Nam có consent và đồng bộ thời tiết; hiệu chuẩn mô hình PV/pin bằng dữ liệu vận hành; bổ sung dự báo học máy và đánh giá rolling-origin; huấn luyện dài hơn, nhiều seed hơn và tuning đầy đủ; nghiên cứu reward risk-sensitive hoặc ràng buộc an toàn; thử nghiệm hardware-in-the-loop và multi-building trước khi triển khai; và huấn luyện lại toàn bộ pipeline nếu áp dụng biểu giá 2026 thay vì chỉ đánh giá zero-shot.
 
 % =====================================================================
 \appendix
@@ -1794,10 +1819,10 @@ Hỗ trợ sửa lỗi tương thích Python 3.9 (\texttt{from \_\_future\_\_ im
 
 \chapter{Môi trường tính toán và tập lệnh tái lập}
 \label{app:repro}
-Toàn bộ mã nguồn được quản lý bằng Git. Môi trường và các bước chạy tái lập được mô tả trong \texttt{requirements.txt} và \texttt{reproduce.ps1}:
+Toàn bộ mã nguồn được quản lý bằng Git. Môi trường và các bước chạy tái lập được mô tả trong \texttt{requirements.txt} và \texttt{scripts/reproduce.ps1}:
 \begin{lstlisting}[language=sh]
 pip install -r requirements.txt
-.\reproduce.ps1
+.\scripts\reproduce.ps1
 \end{lstlisting}
 
 \end{document}

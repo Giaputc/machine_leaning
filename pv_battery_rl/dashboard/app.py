@@ -789,6 +789,13 @@ def main() -> None:
         "Đề tài 15: tối ưu chính sách có miền tin cậy (TRPO/PPO/Actor–Critic) "
         "cho điều khiển pin lưu trữ kết hợp PV mái nhà theo biểu giá TOU."
     )
+    st.warning(
+        "**Giả định dự báo PV:** trong mô phỏng, `pv_hat` là **oracle forecast có nhiễu** "
+        "(tính từ thời tiết thực tương lai + nhiễu log-normal), không phải dự báo nhân quả. "
+        "Kết quả là **upper bound** theo chất lượng dự báo, không dùng để khẳng định hiệu quả "
+        "triển khai thực tế. `load_hat` là persistence từ quá khứ nên nhân quả. "
+        "Xem thêm tab **Mô hình & siêu tham số → Giới hạn**."
+    )
 
     hourly = load_hourly()
     if hourly is None:
@@ -804,7 +811,11 @@ def main() -> None:
     no_row = base.loc[base["algo"] == "no_battery"].iloc[0]
     lp_row = base.loc[base["algo"] == "lp_oracle"].iloc[0]
     rl_summary = summary[summary["type"] == "RL"].sort_values("adj_cost")
+    if rl_summary.empty:
+        st.error("Chưa có kết quả RL trong `results/`.")
+        st.stop()
     best_rl = rl_summary.iloc[0]
+    best_label = str(best_rl["label"])
     gap_pct = (best_rl["adj_cost"] - rule_row["adj_cost"]) / rule_row["adj_cost"] * 100
 
     st.sidebar.title("🔋 PV + Battery RL")
@@ -849,7 +860,7 @@ def main() -> None:
     with tabs[0]:
         c1, c2, c3, c4 = st.columns(4)
         c1.metric(
-            "PPO residual (tốt nhất RL)",
+            f"{best_label} (tốt nhất RL)",
             fmt_cost(best_rl["adj_cost"]),
             f"{fmt_pct(best_rl['saving'])} so với LP",
         )
@@ -866,7 +877,7 @@ def main() -> None:
             delta_color="off",
         )
         c4.metric(
-            "Khoảng cách residual vs rule",
+            "Best RL vs rule",
             f"{gap_pct:+.2f}%",
             "chi phí cao hơn rule",
             delta_color="inverse",
@@ -901,7 +912,7 @@ def main() -> None:
         st.markdown("### Kết luận nhanh")
         st.markdown(
             f"""
-- **PPO residual** là tác tử RL tốt nhất: `adj_cost ≈ {fmt_cost(best_rl['adj_cost'])}`,
+- **{best_label}** là tác tử RL tốt nhất: `adj_cost ≈ {fmt_cost(best_rl['adj_cost'])}`,
   tiết kiệm **{fmt_pct(best_rl['saving'])}** so với LP oracle.
 - Tác tử này **vượt MPC dự báo** và chỉ còn cách rule khoảng
   **{gap_pct:.2f}%** — tức là gần như bắt kịp rule.
@@ -1042,6 +1053,16 @@ def main() -> None:
             st.dataframe(data_quality_frame(hourly), hide_index=True, width="stretch")
             st.markdown("**Mô tả cột**")
             st.dataframe(data_columns_frame(hourly), hide_index=True, width="stretch")
+        gap_series = hourly.index.to_series().diff()
+        gaps = gap_series[gap_series > pd.Timedelta(hours=1)]
+        if not gaps.empty:
+            st.warning(
+                f"Có {len(gaps)} khoảng trống >1 giờ; khoảng lớn nhất kéo dài "
+                f"{gaps.max().total_seconds() / 3600:.0f} giờ (tương đương "
+                f"{gaps.max().total_seconds() / 3600 - 1:.0f} giờ thiếu dữ liệu). "
+                "Test 2019 liên tục, nhưng train có lỗ hổng nên episode lấy mẫu "
+                "ngẫu nhiên có thể bắc qua gap."
+            )
 
         st.markdown("### Diễn biến theo tháng")
         monthly = hourly.resample("MS").agg(
@@ -2059,13 +2080,13 @@ def main() -> None:
         st.dataframe(
             pd.DataFrame(
                 [
-                    ("Không gian quan sát", "19 chiều liên tục: SoC, giờ, cuối tuần, giá, load, PV, 6 giờ dự báo load/PV"),
+                    ("Không gian quan sát", "19 chiều liên tục: SoC, giờ, cuối tuần, giá, load, PV, 6 giờ tới của load (persistence) và PV (oracle có nhiễu)"),
                     ("Hành động", "1 chiều liên tục trong [-1, 1]; p_cmd = a · P_max, p > 0 là sạc"),
                     ("Mạng", "MLP 64–64 Tanh cho policy/value (PPO tự cài, BC); MlpPolicy cho SB3"),
                     ("Reward", "Âm chi phí đã hiệu chỉnh: cost − v_term · ΔSoC, chia r_scale"),
                     ("Residual PPO", "a_env = clip(a_rule + 0.25 · a_θ, -1, 1); a_θ = 0 trùng rule"),
                     ("PPO + BC", "BC từ 400 episode rule có nhiễu 0.05, sau đó PPO tinh chỉnh 300k bước"),
-                    ("Dữ liệu", "CU-BEMS + Open-Meteo; train/val/test chia theo thời gian, test 28/08–31/12/2019"),
+                    ("Dữ liệu", "CU-BEMS + Open-Meteo; train/val/test chia theo thời gian, test 17/09/2019 10:00–31/12/2019 23:00"),
                 ],
                 columns=["Thành phần", "Mô tả"],
             ),
@@ -2078,12 +2099,15 @@ def main() -> None:
         for algo, cfg in configs.items():
             lr = cfg.get("learning_rate")
             tf = cfg.get("train_freq")
+            steps = cfg.get("steps")
+            val_cost = cfg.get("val_adj_cost")
+            val_saving = cfg.get("val_saving_vs_nobat")
             cfg_rows.append(
                 {
                     "Tác tử": ALGO_LABELS.get(algo, algo),
-                    "Bước tuning": f"{int(cfg.get('steps', 0)):,}",
-                    "val_adj_cost": fmt_cost(cfg.get("val_adj_cost", 0.0)),
-                    "val_saving": fmt_pct(cfg.get("val_saving_vs_nobat", 0.0)),
+                    "Bước tuning": f"{int(steps):,}" if steps is not None else "—",
+                    "val_adj_cost": fmt_cost(val_cost) if val_cost is not None else "—",
+                    "val_saving": fmt_pct(val_saving) if val_saving is not None else "—",
                     "clip_range": (
                         f"{cfg['clip_range']:.2f}" if cfg.get("clip_range") is not None else "—"
                     ),
@@ -2176,9 +2200,15 @@ def main() -> None:
 - Dữ liệu thời tiết là tái phân tích Open-Meteo, không phải cảm biến bức xạ tại chỗ.
 - Phụ tải CU-BEMS là tòa nhà trường đại học ở Bangkok; đề tài giả định chuyển bối cảnh
   sang khách hàng kinh doanh ≥ 22 kV để áp biểu giá TOU.
+- `pv_hat` là **oracle forecast có nhiễu**, không phải dự báo nhân quả. Kết quả là
+  upper bound theo chất lượng dự báo; muốn đánh giá triển khai thực tế cần thay bằng
+  persistence/AR/Open-Meteo historical forecast và đánh giá rolling-origin.
+- Chuỗi train có 9 khoảng trống >1 giờ (lớn nhất 469 giờ, tức 468 giờ thiếu dữ liệu); test 2019 liên tục.
 - Residual/BC dùng rule prior dựa trên load/PV hiện tại, không dùng dự báo tương lai.
   Vì vậy kết quả chứng minh hiệu quả của hybrid rule + RL, không chứng minh policy
   khai thác tốt tín hiệu dự báo.
+- Custom PPO dùng xấp xỉ bootstrap truncation giữa buffer; chỉ nên xem là baseline
+  tham khảo, không dùng cho kết luận chính.
 - Đường cong học còn tăng ở cuối huấn luyện; chưa nên đọc kết quả trung bình như
   trạng thái đã hội tụ.
 - Giá 2026 là đánh giá zero-shot, chưa huấn luyện lại; MPC vượt residual/BC trong

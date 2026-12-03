@@ -1,7 +1,8 @@
 """PPO tự cài đặt cho không gian hành động liên tục (Đề tài 15, phần A).
 
 - Chính sách Gauss: pi(a|s) = N(mu_theta(s), diag(exp(2 log_sigma))).
-- Lợi thế tổng quát GAE(gamma, lambda); bootstrap đúng tại truncation.
+- Lợi thế tổng quát GAE(gamma, lambda); bootstrap ở bước cuối của rollout.
+  Lưu ý: truncation xảy ra giữa buffer hiện dùng xấp xỉ (xem docs/MODEL_CARD.md).
 - Mục tiêu cắt L_CLIP, chuẩn hóa lợi thế theo lô, mất mát hàm giá trị
   (chuẩn hóa giá trị bằng thống kê chạy), entropy.
 
@@ -111,6 +112,8 @@ class CustomPPO:
             obs, r, term, trunc, _ = self.env.step(a_clip.cpu().numpy())
             rew[t], done[t] = r, float(term)  # truncation được bootstrap, không đánh dấu terminal
             if term or trunc:
+                # TODO: nếu trunc giữa buffer, cần lưu V(s_T) trước reset để cắt GAE
+                # đúng tại biên episode; hiện tại chỉ dùng last_v ở cuối rollout.
                 obs, _ = self.env.reset()
         with torch.no_grad():
             last_v = float(self._value(self._obs_t(obs).unsqueeze(0)).item())
