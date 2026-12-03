@@ -14,7 +14,7 @@ pv_battery_rl/
 ├── results/            # Kết quả chạy và mô hình đã lưu
 ├── docs/               # DATASHEET.md, MODEL_CARD.md, Beginner_Guide.md (giải thích cho người mới)
 ├── report/             # Báo cáo LaTeX (main.tex đã nối đủ Phần A–D + phụ lục)
-├── slides/             # Slide thuyết trình HTML (mở bằng trình duyệt, không cần LaTeX)
+├── slides/             # Slide PowerPoint (de_tai_15.pptx) + hình minh họa
 ├── dashboard/          # Streamlit dashboard tổng quan (app.py + requirements.txt)
 ├── .streamlit/         # Theme/config cho dashboard khi chạy local
 ├── requirements.txt
@@ -36,17 +36,23 @@ tab **Quản trị** được bảo vệ bằng mật khẩu cấu hình qua Str
 Xem hướng dẫn chi tiết trong `dashboard/README.md`.
 
 ## Slide thuyết trình
-Mở trực tiếp `slides/index.html` bằng trình duyệt (không cần cài LaTeX):
+File chính: **`slides/de_tai_15.pptx`** — 11 slide 16:9, có speaker notes và thời lượng ở footer.
 
 ```bash
-xdg-open slides/index.html      # Linux
-# hoặc: open slides/index.html  # macOS
-# hoặc: start slides/index.html # Windows
+xdg-open slides/de_tai_15.pptx      # Linux
+# hoặc: open slides/de_tai_15.pptx  # macOS
+# hoặc: start slides/de_tai_15.pptx # Windows
 ```
 
-Dùng `←` / `→` hoặc `Space` để chuyển slide; `F` để toàn màn hình. Có thể xuất PDF
-bằng `Ctrl+P` → **Save as PDF** (chọn Landscape, bỏ header/footer).
-Slide lấy số liệu từ `results/` và chèn `report/figures/learning_curves.png`.
+Tạo lại slide (đọc trực tiếp từ `results/`):
+
+```bash
+pip install python-pptx matplotlib pillow pandas
+python scripts/make_slides.py
+```
+
+Xuất PDF: mở PPTX bằng PowerPoint/LibreOffice Impress → **Save as PDF**.
+Xem chi tiết trong `slides/README.md`.
 
 ## Thứ tự chạy (từ thư mục gốc `pv_battery_rl/`)
 ```powershell

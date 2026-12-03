@@ -1,61 +1,75 @@
 # Slide thuyết trình — Đề tài 15
 
-## Mở slide
+## File chính
 
-Mở trực tiếp file `slides/index.html` bằng trình duyệt (Chrome/Edge/Firefox):
+**`slides/de_tai_15.pptx`** — 11 slide PowerPoint 16:9, có **speaker notes** cho từng slide.
+
+Mở bằng PowerPoint, LibreOffice Impress hoặc WPS:
 
 ```bash
-xdg-open slides/index.html      # Linux
-# hoặc: open slides/index.html  # macOS
-# hoặc: start slides/index.html # Windows
+xdg-open slides/de_tai_15.pptx      # Linux
+# hoặc: open slides/de_tai_15.pptx  # macOS
+# hoặc: start slides/de_tai_15.pptx # Windows
 ```
 
-Slide tự chứa CSS/JS, **không cần cài LaTeX**, không cần Internet (trừ khi ảnh learning curve bị di chuyển khỏi repo).
+Khi trình bày, dùng **Presenter View** để đọc speaker notes và xem thời lượng ở footer.
 
-## Điều khiển
+## Nội dung và thời lượng
 
-| Phím / thao tác | Chức năng |
-|---|---|
-| `→`, `Space`, `PageDown` | Slide tiếp theo |
-| `←`, `PageUp` | Slide trước |
-| `Home` / `End` | Slide đầu / cuối |
-| `F` | Bật/tắt toàn màn hình |
-| Nút `←` / `→` góc phải dưới | Chuyển slide |
+| Slide | Nội dung | Thời lượng |
+|---|---|---|
+| 1 | Tiêu đề | — |
+| 2 | Bài toán và dư địa: pin, PV, TOU; LP chỉ tiết kiệm 7,9% | 1 phút |
+| 3 | Dữ liệu và giả định: proxy Bangkok, QĐ 4495/648, chia thời gian | 1 phút |
+| 4 | Bài toán RL: quan sát, hành động, reward; PPO tự cài; cận LP | 1,5 phút |
+| 5 | Chuẩn so sánh và tác tử: baseline, PPO, SAC, 5 seed, tuning | 1,5 phút |
+| 6 | Kết quả — hình theo seed | 2,5 phút (1/2) |
+| 7 | Kết quả — ba điểm: dư địa nhỏ, PPO lưỡng cực, residual thua rule 5/5 | 2,5 phút (2/2) |
+| 8 | Chẩn đoán: seed đứng yên, bão hòa, phạt cuối kỳ; nguyên nhân là giả thuyết | 1 phút |
+| 9 | Độ bền và giới hạn: nhiễu dự báo, giá 2026, proxy/1 tòa nhà | 1,5 phút |
+| 10 | Kết luận / demo: RL thuần chưa vượt rule; residual ổn định hơn | 1 phút |
+| 11 | Backup số liệu — chỉ mở khi Q&A | dự phòng |
+
+Tổng theo outline khoảng **11 phút**. Nếu bắt buộc đúng 10 phút, bỏ phần demo ở slide 10.
+
+## Tạo lại slide
+
+Từ thư mục gốc repo:
+
+```bash
+pip install python-pptx matplotlib pillow pandas
+python scripts/make_slides.py
+```
+
+Script đọc trực tiếp:
+
+- `results/*_metrics.csv`
+- `results/baselines_metrics.csv`
+- `results/robustness_summary.csv`
+- `results/robustness.csv`
+
+và tạo lại:
+
+- `slides/de_tai_15.pptx`
+- `slides/figures/seed_cost.png`
+- `slides/figures/robustness.png`
 
 ## Xuất PDF
 
-Cách nhanh nhất: mở file bằng Chrome/Edge → `Ctrl+P` → chọn **Save as PDF**.
-CSS đã có chế độ in 16:9; nên chọn **Landscape** và bỏ header/footer.
-
-## Nội dung
-
-15 slide:
-
-1. Tiêu đề
-2. Nội dung trình bày
-3. Bài toán pin–PV–TOU
-4. Dữ liệu Bangkok: proxy + transferability
-5. Biểu giá lịch sử và 2026
-6. Mô hình hệ thống
-7. Phương pháp: PPO, SAC, residual, BC
-8. Chia tập 60/20/20 và 5 seed
-9. Bảng kết quả chính
-10. Learning curve
-11. Độ bền theo nhiễu dự báo
-12. Độ bền theo biểu giá 2026
-13. Importance của tín hiệu dự báo
-14. Kết luận và giới hạn
-15. Q&A
+Mở `slides/de_tai_15.pptx` bằng PowerPoint/LibreOffice Impress → **Save as PDF**.
+Nếu dùng PowerPoint, chọn **Export → Create PDF/XPS**.
 
 ## Nguồn số liệu
 
-Các số trong slide lấy từ:
-
 - `results/sac_metrics.csv`
+- `results/custom_ppo_metrics.csv`, `results/ppo_metrics.csv`
+- `results/residual_ppo_metrics.csv`, `results/bc_ppo_metrics.csv`
 - `results/baselines_metrics.csv`
-- `results/robustness_summary.csv`
-- `results/importance.csv`
+- `results/robustness_summary.csv`, `results/robustness.csv`
+- `results/diagnose_policy.csv`
 - `results/summary_tables.txt`
-- `report/figures/learning_curves.png`
 
-Khi cập nhật kết quả, chạy lại các script trong `scripts/` rồi sửa số tương ứng trong `slides/index.html`.
+## Lưu ý phương pháp
+
+Residual PPO và PPO + BC được thêm **sau khi đã quan sát test**, nên chỉ là phân tích hậu kiểm.
+Không dùng các kết quả này để chọn mô hình chính thức hoặc tuyên bố vượt rule.
