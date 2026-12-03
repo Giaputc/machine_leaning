@@ -650,7 +650,7 @@ Số giờ dự báo $H$ & $6$ \\
 
 \subsection{Kiểm thử}
 Chạy:
-\begin{lstlisting}[language=bash]
+\begin{lstlisting}[language=sh]
 python tests/test_pipeline.py
 \end{lstlisting}
 Các test chính:
@@ -676,7 +676,7 @@ OK 9 & Residual bằng 0 trùng khít rule. \\
 \end{table}
 
 \subsection{Lệnh huấn luyện}
-\begin{lstlisting}[language=bash]
+\begin{lstlisting}[language=sh]
 python scripts/train_sb3.py --algo custom_ppo --steps 300000 --seeds 5
 python scripts/train_sb3.py --algo ppo        --steps 300000 --seeds 5
 python scripts/train_sb3.py --algo sac        --steps 150000 --seeds 5

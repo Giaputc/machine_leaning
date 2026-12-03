@@ -640,7 +640,7 @@ Số giờ dự báo $H$ & $6$ \\
 
 \subsection{Kiểm thử}
 Chạy:
-\begin{lstlisting}[language=bash]
+\begin{lstlisting}[language=sh]
 python tests/test_pipeline.py
 \end{lstlisting}
 Các test chính:
@@ -666,7 +666,7 @@ OK 9 & Residual bằng 0 trùng khít rule. \\
 \end{table}
 
 \subsection{Lệnh huấn luyện}
-\begin{lstlisting}[language=bash]
+\begin{lstlisting}[language=sh]
 python scripts/train_sb3.py --algo custom_ppo --steps 300000 --seeds 5
 python scripts/train_sb3.py --algo ppo        --steps 300000 --seeds 5
 python scripts/train_sb3.py --algo sac        --steps 150000 --seeds 5
@@ -1769,7 +1769,7 @@ Chi phí tuyệt đối tăng khoảng $26{,}8\%$ do mặt bằng giá mới cao
 \chapter{Datasheet bộ dữ liệu}
 \label{app:datasheet}
 Nội dung đầy đủ được lưu trong tệp \texttt{DATASHEET.md} tại kho mã nguồn (nguồn Open-Meteo, CU-BEMS, biểu giá lịch sử theo QĐ 4495/QĐ-BCT và QĐ 648/QĐ-BCT, biểu giá 2026 theo QĐ 2892/QĐ-BCT, khung giờ theo Thông tư 16/2014/TT-BCT và QĐ 963/QĐ-BCT, quy trình xử lý giá trị thiếu/ngoại lai và thống kê mô tả).
-% [CÓ THỂ CHÈN NỘI DUNG DATASHEET.md VÀO ĐÂY]
+% Nội dung đầy đủ của datasheet nằm trong docs/DATASHEET.md.
 
 \chapter{Model Card}
 \label{app:modelcard}
@@ -1795,7 +1795,7 @@ Hỗ trợ sửa lỗi tương thích Python 3.9 (\texttt{from \_\_future\_\_ im
 \chapter{Môi trường tính toán và tập lệnh tái lập}
 \label{app:repro}
 Toàn bộ mã nguồn được quản lý bằng Git. Môi trường và các bước chạy tái lập được mô tả trong \texttt{requirements.txt} và \texttt{reproduce.ps1}:
-\begin{lstlisting}[language=bash]
+\begin{lstlisting}[language=sh]
 pip install -r requirements.txt
 .\reproduce.ps1
 \end{lstlisting}
