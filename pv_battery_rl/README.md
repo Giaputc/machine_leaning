@@ -52,7 +52,7 @@ python scripts/make_slides.py
 ```
 
 Xuất PDF: mở PPTX bằng PowerPoint/LibreOffice Impress → **Save as PDF**.
-Xem chi tiết trong `slides/README.md`.
+Xem chi tiết trong `slides/README.md`; talk track, FAQ và checklist demo nằm trong `slides/docs/`.
 
 ## Thứ tự chạy (từ thư mục gốc `pv_battery_rl/`)
 ```powershell

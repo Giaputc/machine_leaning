@@ -14,6 +14,19 @@ xdg-open slides/de_tai_15.pptx      # Linux
 
 Khi trình bày, dùng **Presenter View** để đọc speaker notes và xem thời lượng ở footer.
 
+## Tài liệu thuyết trình
+
+Bộ tài liệu chi tiết nằm trong `slides/docs/`:
+
+| File | Dùng khi nào |
+|---|---|
+| [`docs/TALK_TRACK.md`](docs/TALK_TRACK.md) | Script từng slide, thời lượng, câu chuyển ý, phương án cắt còn 5/2 phút |
+| [`docs/FAQ.md`](docs/FAQ.md) | Câu hỏi thường gặp khi bảo vệ: proxy Bangkok, LP, PPO lưỡng cực, residual, giá 2026 |
+| [`docs/DEMO_CHECKLIST.md`](docs/DEMO_CHECKLIST.md) | Checklist trước giờ, kịch bản demo 20–30 giây, fallback khi Streamlit lỗi/login |
+
+Gợi ý: đọc `TALK_TRACK.md` trước, `FAQ.md` sau, và mở `DEMO_CHECKLIST.md` trước giờ G.
+Nếu bắt buộc đúng 10 phút, bỏ phần demo ở slide 10.
+
 ## Nội dung và thời lượng
 
 | Slide | Nội dung | Thời lượng |
