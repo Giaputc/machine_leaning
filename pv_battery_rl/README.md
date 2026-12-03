@@ -1,5 +1,7 @@
 # Đề tài 15 – Phần D: Pin lưu trữ + Điện mặt trời mái nhà (CU-BEMS + Biểu giá EVN)
 
+> **Lưu ý về phạm vi dữ liệu**: phụ tải CU-BEMS là của một tòa nhà ở Bangkok (Thái Lan), được dùng làm **proxy** cho phụ tải văn phòng và để kiểm tra khả năng chuyển bối cảnh (transferability) sang biểu giá TOU Việt Nam. Đây **không phải** case study đo đạc tại Việt Nam; kết quả không đại diện cho chi phí thực tế của một tòa nhà cụ thể ở Việt Nam.
+
 ## Cấu trúc thư mục
 ```text
 pv_battery_rl/
@@ -11,7 +13,8 @@ pv_battery_rl/
 ├── tests/              # Kiểm thử (test_pipeline.py)
 ├── results/            # Kết quả chạy và mô hình đã lưu
 ├── docs/               # DATASHEET.md, MODEL_CARD.md, Beginner_Guide.md (giải thích cho người mới)
-├── report/             # Báo cáo LaTeX (main.tex)
+├── report/             # Báo cáo LaTeX (main.tex đã nối đủ Phần A–D + phụ lục)
+├── slides/             # Slide thuyết trình HTML (mở bằng trình duyệt, không cần LaTeX)
 ├── dashboard/          # Streamlit dashboard tổng quan (app.py + requirements.txt)
 ├── .streamlit/         # Theme/config cho dashboard khi chạy local
 ├── requirements.txt
@@ -31,6 +34,19 @@ Deploy lên Streamlit Community Cloud: chọn repo, branch, main file
 Dashboard có 8 tab, gồm **Phân tích chuyên sâu**, **Mô hình & siêu tham số** và
 tab **Quản trị** được bảo vệ bằng mật khẩu cấu hình qua Streamlit secrets.
 Xem hướng dẫn chi tiết trong `dashboard/README.md`.
+
+## Slide thuyết trình
+Mở trực tiếp `slides/index.html` bằng trình duyệt (không cần cài LaTeX):
+
+```bash
+xdg-open slides/index.html      # Linux
+# hoặc: open slides/index.html  # macOS
+# hoặc: start slides/index.html # Windows
+```
+
+Dùng `←` / `→` hoặc `Space` để chuyển slide; `F` để toàn màn hình. Có thể xuất PDF
+bằng `Ctrl+P` → **Save as PDF** (chọn Landscape, bỏ header/footer).
+Slide lấy số liệu từ `results/` và chèn `report/figures/learning_curves.png`.
 
 ## Thứ tự chạy (từ thư mục gốc `pv_battery_rl/`)
 ```powershell
@@ -85,15 +101,16 @@ python scripts/make_summary_tables.py > results/summary_tables.txt
 
 > Kết quả báo cáo dùng bản đầy đủ: custom PPO, PPO, residual PPO và PPO + BC 300.000 bước; SAC 150.000 bước (5 seed), dùng **đúng cấu hình tốt nhất trên `val`** (`results/val_tuning.csv`, `results/best_configs.json`): custom `clip=0.2, ent=0.01`; PPO `clip=0.2, ent=0.0`; SAC `lr=1e-4, train_freq=1` (150k gradient steps, chạy lâu hơn nhưng không đổi cấu hình vì thời gian). Trước khi huấn luyện đã sửa PPO tự cài: log-prob tính từ action đã clip, khởi tạo orthogonal, chuẩn hóa value target, bootstrap GAE đúng tại truncation — kiểm chứng ở `tests/test_pipeline.py` (OK 6–8), thêm OK 9 xác nhận residual = 0 trùng khít rule.
 
-> **Kết quả chính**: PPO residual đạt `adj_cost = 4.540e8 ± 1.526e6`, saving/LP `0.857 ± 0.040`; PPO + BC đạt `4.554e8 ± 1.579e6`, saving `0.821 ± 0.041`. Cả hai đều vượt MPC dự báo (`4.564e8`, saving `0.794`) và chỉ còn cách rule (`4.530e8`, saving `0.882`) khoảng 0,2–0,5%. SAC đạt `4.629e8` (saving `0.626`); custom/PPO học từ đầu vẫn kém ổn định. `scripts/diagnose_policy.py` tách `adj_cost` thành năng lượng + hao mòn + phạt SoC cuối. Lưu ý `ent_coef=0.01` chỉ hơn `0.0` 0,04% ở 30k bước nhưng làm custom PPO kém ở 300k bước — được báo cáo trung thực. Bảng báo cáo dùng `adj_cost`; `run_baselines.py` in cả `cost` và `adj_cost`. `--synthetic` chỉ để thử mã, không dùng cho báo cáo.
+> **Kết quả chính**: PPO residual đạt `adj_cost = 4.540e8 ± 1.526e6`, saving/LP `0.857 ± 0.040`; PPO + BC đạt `4.554e8 ± 1.579e6`, saving `0.821 ± 0.041`. Cả hai đều vượt MPC dự báo (`4.564e8`, saving `0.794`) và chỉ còn cách rule (`4.530e8`, saving `0.882`) khoảng 0,2–0,5%. SAC đạt `4.608e8` (saving `0.679`); custom/PPO học từ đầu vẫn kém ổn định. `scripts/diagnose_policy.py` tách `adj_cost` thành năng lượng + hao mòn + phạt SoC cuối. Lưu ý `ent_coef=0.01` chỉ hơn `0.0` 0,04% ở 30k bước nhưng làm custom PPO kém ở 300k bước — được báo cáo trung thực. Bảng báo cáo dùng `adj_cost`; `run_baselines.py` in cả `cost` và `adj_cost`. `--synthetic` chỉ để thử mã, không dùng cho báo cáo.
 Hoặc chạy một lượt bằng `.\scripts\reproduce.ps1`. Trên Linux/macOS có thể dùng `PY=/duong/dan/venv/bin/python bash scripts/regenerate_results.sh` (script này giả định `tune_val.py` đã xong và huấn luyện lại cả 5 tác tử, gồm BC + residual).
 `--synthetic` ở `run_baselines.py` / `train_sb3.py` chỉ dùng dữ liệu giả để thử mã, KHÔNG dùng cho báo cáo.
 
 ## Biểu giá điện đang dùng
 - `src/config.py`: `TARIFF_REGIMES` chứa hai chế độ giá kinh doanh ≥ 22 kV (chưa VAT): QĐ 4495/QĐ-BCT từ 01/12/2017 và QĐ 648/QĐ-BCT từ 20/03/2019. `TARIFF_VERIFIED = True`.
 - `src/tariff.py`: `hourly_price()` áp giá theo ngày; khung giờ TOU theo Thông tư 16/2014/TT-BCT (TT 25/2018 không đổi khung giờ). Chạy lại `python scripts/build_dataset.py --sigma 0.15` sau mỗi lần đổi giá.
+- **Biểu giá 2026 (zero-shot)**: `scripts/run_robustness.py` dùng QĐ 2892/QĐ-BCT (hiệu lực 01/11/2026) cho nhóm kinh doanh khác, cấp trung áp trở lên: bình thường 2.829; thấp điểm 1.577; cao điểm 4.924 đ/kWh (chưa VAT), cùng khung giờ QĐ 963/QĐ-BCT (cao điểm 17h30–22h30 T2–T7; thấp điểm 00h–06h; Chủ nhật không cao điểm). Đây chỉ là kịch bản đánh giá, không thay đổi `TARIFF_REGIMES` lịch sử dùng để huấn luyện.
 
 ## Kiểm tra trước khi dùng cho báo cáo
 - `src/config.py`: chỉnh `PV_KWP`, `Battery.E/P/kappa` theo quy mô phụ tải chọn dùng nếu đổi quy mô hệ thống.
-- `report/main.tex` / `docs/MODEL_CARD.md`: đã điền toàn bộ số liệu định lượng và hình đường cong học (`scripts/plot_learning.py` → `report/figures/learning_curves.png`). Còn chỗ trống **tên 3 thành viên** và các bài tự luận/đồ thị của Phần A/C (cơ chế cắt, Pendulum, Monte Carlo) — cần tự điền theo yêu cầu riêng của các phần đó.
+- `report/main.tex`: đã nối đủ Phần A (cài đặt), Phần B (chứng minh), Phần C (bài tập/kiểm chứng), Phần D (ứng dụng) và phụ lục; các file `report/phan_a.tex`, `report/phan_b_c.tex` vẫn giữ làm bản standalone. Còn chỗ trống **tên 3 thành viên/MSSV và phân công** — cần điền trước khi nộp.
 - `scripts/run_robustness.py` đã dùng biểu giá 2026 cho kịch bản zero-shot `tariff_2026_zero_shot`; không cần đổi `TARIFF_REGIMES` (đây là giá lịch sử khớp dữ liệu 2018–2019). Nếu muốn huấn luyện lại hoàn toàn với giá 2026, phải cập nhật `TARIFF_REGIMES` rồi chạy lại toàn bộ pipeline.

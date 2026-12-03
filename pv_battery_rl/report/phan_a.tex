@@ -1,0 +1,700 @@
+% report/phan_a.tex
+% File độc lập cho Phần A -- Phát triển phương pháp và cài đặt.
+% Không sửa main.tex; có thể biên dịch trực tiếp file này.
+%
+% Font: dùng TeX Gyre Termes (có glyph tiếng Việt và hỗ trợ T5)
+% thay cho Computer Modern mặc định để tránh PDF bị vỡ/nhòe font.
+% Khuyến nghị biên dịch bằng pdflatex; nếu dùng xelatex/lualatex
+% thì preamble tự chuyển sang fontspec.
+
+\documentclass[12pt,a4paper]{report}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T5]{fontenc}
+  \usepackage[vietnamese]{babel}
+  % TeX Gyre Termes/Heros/Cursor đều có glyph tiếng Việt.
+  \usepackage{tgtermes}
+  \usepackage{tgheros}
+  \usepackage{tgcursor}
+\else
+  \usepackage{fontspec}
+  \usepackage[vietnamese]{babel}
+  % Dùng tên file OTF để XeLaTeX tìm được font trong TeX Live.
+  \setmainfont{texgyretermes}[
+    Extension=.otf,
+    UprightFont=*-regular,
+    BoldFont=*-bold,
+    ItalicFont=*-italic,
+    BoldItalicFont=*-bolditalic,
+  ]
+  \setsansfont{texgyreheros}[
+    Extension=.otf,
+    UprightFont=*-regular,
+    BoldFont=*-bold,
+    ItalicFont=*-italic,
+    BoldItalicFont=*-bolditalic,
+  ]
+  \setmonofont{texgyrecursor}[
+    Extension=.otf,
+    UprightFont=*-regular,
+    BoldFont=*-bold,
+    ItalicFont=*-italic,
+    BoldItalicFont=*-bolditalic,
+  ]
+\fi
+
+\usepackage{amsmath,amssymb}
+\usepackage{geometry}
+\geometry{margin=2.5cm}
+\setlength{\emergencystretch}{2em}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{float}
+
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  backgroundcolor=\color{gray!8},
+  showstringspaces=false,
+  columns=fullflexible,
+  keepspaces=true,
+  keywordstyle=\color{blue!70!black},
+  commentstyle=\color{green!40!black},
+  stringstyle=\color{red!60!black}
+}
+
+\title{
+  \textbf{PHẦN A -- PHÁT TRIỂN PHƯƠNG PHÁP VÀ CÀI ĐẶT}
+}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\clearpage
+
+\chapter{Phần A -- Phát triển phương pháp và cài đặt}
+
+\section{Tổng quan kiến trúc cài đặt}
+
+Phần A tập trung vào \emph{cài đặt thực tế} các thành phần của Actor--Critic,
+GAE, PPO và môi trường Pin--PV--Phụ tải. Các công thức chỉ được giữ ở mức cần
+thiết để giải thích luồng dữ liệu và từng dòng code.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Mapping giữa thành phần báo cáo và file mã nguồn.}
+\begin{tabular}{p{2.9cm}p{4.7cm}p{6.8cm}}
+\toprule
+\textbf{Thành phần} & \textbf{File} & \textbf{Chức năng chính} \\
+\midrule
+Actor--Critic & \texttt{src/custom\_ppo.py} &
+MLP, phân phối Gauss, \texttt{log\_std}, \texttt{predict}. \\
+GAE & \texttt{src/custom\_ppo.py} &
+\texttt{\_gae}, xử lý terminal và truncation. \\
+PPO & \texttt{src/custom\_ppo.py} &
+\texttt{learn}, minibatch, clipped loss, value loss, entropy. \\
+Môi trường & \texttt{src/env.py} &
+\texttt{BatteryPVEnv}, observation, action, reward. \\
+Mô hình pin & \texttt{src/battery.py} &
+\texttt{step}, \texttt{step\_cost}. \\
+Huấn luyện & \texttt{scripts/train\_sb3.py} &
+PPO, SAC, custom PPO, seed, lưu model. \\
+Kiểm thử & \texttt{tests/test\_pipeline.py} &
+Kiểm tra ràng buộc, LP, reward, GAE, log-prob. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Actor--Critic với chính sách Gauss liên tục}
+
+\subsection{Mục tiêu cài đặt}
+Cài đặt một mạng Actor--Critic dùng chung thân MLP:
+\begin{itemize}
+\item Actor dự đoán trung bình $\mu_\theta(s)$ của phân phối Gauss.
+\item Phương sai được tham số hóa bằng vector $\log\sigma_\theta$ độc lập trạng thái.
+\item Critic dự đoán giá trị $V_\theta(s)$.
+\end{itemize}
+
+\subsection{File và hàm liên quan}
+\begin{itemize}
+\item \texttt{src/custom\_ppo.py}: \texttt{\_mlp}, \texttt{\_ortho\_init},\\
+\texttt{GaussianActorCritic}, \texttt{predict}.
+\item Module \texttt{torch.distributions} cung cấp lớp\\
+\texttt{Normal}, dùng để lấy \texttt{log\_prob} và \texttt{entropy}.
+\end{itemize}
+
+\subsection{Công thức tương ứng}
+Chính sách Gauss:
+\begin{equation}
+\pi_\theta(a\mid s)
+=
+\mathcal{N}\left(\mu_\theta(s),\operatorname{diag}(\exp(2\log\sigma_\theta))\right).
+\end{equation}
+Khi lấy mẫu:
+\begin{equation}
+a_t=\mu_\theta(s_t)+\sigma_\theta\odot\epsilon_t,
+\qquad
+\epsilon_t\sim\mathcal{N}(0,I).
+\end{equation}
+Log-xác suất:
+\begin{equation}
+\log\pi_\theta(a\mid s)
+=
+\sum_{j=1}^{d}
+\left[
+-\frac12\log(2\pi)
+-\log\sigma_j
+-\frac{(a_j-\mu_j)^2}{2\sigma_j^2}
+\right].
+\end{equation}
+Entropy của Gauss chéo:
+\begin{equation}
+\mathcal{H}\left[\pi_\theta(\cdot\mid s)\right]
+=
+\frac12\sum_{j=1}^{d}\log\left(2\pi e\,\sigma_j^2\right).
+\end{equation}
+
+\subsection{Cài đặt mạng MLP}
+\begin{lstlisting}
+def _mlp(in_dim, out_dim, hidden=(64, 64)):
+    layers, d = [], in_dim
+    for h in hidden:
+        layers += [nn.Linear(d, h), nn.Tanh()]
+        d = h
+    layers.append(nn.Linear(d, out_dim))
+    return nn.Sequential(*layers)
+\end{lstlisting}
+Mạng dùng hai lớp ẩn 64--64, hàm kích hoạt $\tanh$, đầu ra tuyến tính.
+
+\subsection{Khởi tạo trực giao}
+\begin{lstlisting}
+def _ortho_init(net, output_layers):
+    for m in net.modules():
+        if isinstance(m, nn.Linear):
+            gain = 1.0 if m in output_layers else np.sqrt(2.0)
+            nn.init.orthogonal_(m.weight, gain=gain)
+            nn.init.zeros_(m.bias)
+\end{lstlisting}
+Lớp ẩn dùng gain $\sqrt{2}$; lớp đầu ra của Actor và Critic dùng gain $1.0$.
+Cách này giúp khởi tạo ổn định hơn so với khởi tạo ngẫu nhiên đều.
+
+\subsection{Actor--Critic}
+\begin{lstlisting}
+class GaussianActorCritic(nn.Module):
+    def __init__(self, obs_dim, act_dim, log_std_init=-0.5):
+        super().__init__()
+        self.actor_mean = _mlp(obs_dim, act_dim)
+        self.log_std = nn.Parameter(torch.full((act_dim,), log_std_init))
+        self.critic = _mlp(obs_dim, 1)
+        nn.init.constant_(self.log_std, log_std_init)
+        _ortho_init(self, {self.actor_mean[-1], self.critic[-1]})
+
+    def dist(self, obs):
+        return Normal(self.actor_mean(obs), self.log_std.exp().clamp(min=1e-4))
+\end{lstlisting}
+
+\paragraph{Giải thích các tensor.}
+\begin{itemize}
+\item \texttt{obs}: tensor kích thước \texttt{(batch, obs\_dim)}.
+\item \texttt{actor\_mean(obs)}: tensor \texttt{(batch, act\_dim)}.
+\item \texttt{log\_std}: vector \texttt{(act\_dim,)}.
+\item \texttt{dist(obs)}: phân phối \texttt{Normal} với mean và std theo từng chiều.
+\item \texttt{clamp(min=1e-4)}: tránh phương sai bằng $0$ gây \texttt{NaN}.
+\end{itemize}
+
+\subsection{Hàm suy luận}
+\begin{lstlisting}
+def predict(self, obs, deterministic=False):
+    with torch.no_grad():
+        d = self.net.dist(self._obs_t(obs).unsqueeze(0))
+        mean = d.mean.squeeze(0)
+        a = mean if deterministic else d.sample().squeeze(0)
+        a = a.clamp(-self.act_limit, self.act_limit)
+    return a.cpu().numpy(), None
+\end{lstlisting}
+Khi đánh giá dùng \texttt{deterministic=True} để lấy trung bình $\mu_\theta(s)$,
+không lấy mẫu ngẫu nhiên.
+
+\subsection{Hàm mất mát}
+Actor loss:
+\begin{equation}
+\mathcal{L}_{\text{actor}}
+=
+-\mathbb{E}\left[\log\pi_\theta(a_t\mid s_t)\hat A_t\right]
+-\beta\,\mathcal{H}\left[\pi_\theta(\cdot\mid s_t)\right].
+\end{equation}
+Critic loss:
+\begin{equation}
+\mathcal{L}_{\text{critic}}
+=
+\frac12\mathbb{E}\left[\left(V_\theta(s_t)-\hat R_t\right)^2\right].
+\end{equation}
+Tổng loss:
+\begin{equation}
+\mathcal{L}
+=
+\mathcal{L}_{\text{actor}}
++
+c_v\mathcal{L}_{\text{critic}}.
+\end{equation}
+Trong code, \texttt{vf\_coef} $=0.5$ và \texttt{ent\_coef} $=0.0$ cho cấu hình PPO.
+
+% =====================================================================
+\section{Ước lượng lợi thế tổng quát (GAE)}
+
+\subsection{Mục tiêu cài đặt}
+Tính $\hat A_t$ và return mục tiêu $\hat R_t=\hat A_t+V(s_t)$ từ rollout,
+có xử lý đúng hai trường hợp:
+\begin{itemize}
+\item \textbf{terminal}: episode kết thúc thật, không bootstrap.
+\item \textbf{truncation}: episode bị cắt do hết độ dài, vẫn bootstrap bằng
+$V(s_T)$.
+\end{itemize}
+
+\subsection{Công thức}
+TD residual:
+\begin{equation}
+\delta_t=r_t+\gamma V(s_{t+1})-V(s_t).
+\end{equation}
+GAE:
+\begin{equation}
+\hat A_t
+=
+\delta_t+\gamma\lambda\hat A_{t+1},
+\qquad
+\hat A_{T}=\delta_T.
+\end{equation}
+Khai triển:
+\begin{equation}
+\hat A_t
+=
+\sum_{l=0}^{T-t-1}(\gamma\lambda)^l\delta_{t+l}.
+\end{equation}
+
+\subsection{Cài đặt}
+\begin{lstlisting}
+def _gae(self, rew, done, val, last_v):
+    n = len(rew)
+    adv = np.zeros(n, dtype=np.float32)
+    gae = 0.0
+    for t in reversed(range(n)):
+        next_v = val[t + 1] if t + 1 < n else last_v
+        nonterminal = 1.0 - done[t]
+        delta = rew[t] + self.gamma * next_v * nonterminal - val[t]
+        gae = delta + self.gamma * self.gae_lambda * nonterminal * gae
+        adv[t] = gae
+    return adv, adv + val
+\end{lstlisting}
+
+\paragraph{Giải thích từng bước.}
+\begin{enumerate}
+\item Duyệt ngược từ bước cuối về đầu.
+\item \texttt{next\_v} là $V(s_{t+1})$; nếu là bước cuối thì dùng \texttt{last\_v}.
+\item \texttt{nonterminal = 1 - done[t]}. Với terminal, \texttt{done=1} nên
+$V(s_{t+1})$ bị nhân bởi $0$.
+\item Với truncation, \texttt{done=0}, nên vẫn dùng \texttt{last\_v} để bootstrap.
+\item \texttt{gae} được cập nhật đệ quy theo $\delta_t+\gamma\lambda\hat A_{t+1}$.
+\item Return mục tiêu là $\hat R_t=\hat A_t+V(s_t)$.
+\end{enumerate}
+
+\subsection{Điểm quan trọng: terminal và truncation}
+Trong \texttt{BatteryPVEnv.step}, môi trường luôn trả về
+\texttt{terminated=False}. Khi hết episode, cờ \texttt{truncated=True}
+được bật:
+\begin{lstlisting}
+truncated = self.t >= self.t0 + self.len or self.t >= self.n
+return self._obs(), float(reward), False, bool(truncated), info
+\end{lstlisting}
+Vì bài toán là finite horizon, không có trạng thái terminal thật. Do đó GAE
+phải bootstrap tại biên episode; nếu đánh dấu truncation là terminal, advantage
+sẽ bị chệch.
+
+\subsection{Kiểm thử}
+Test \texttt{OK 7} trong \texttt{tests/test\_pipeline.py} kiểm tra:
+\begin{itemize}
+\item truncation với $\gamma=1,\lambda=1$ cho $\hat A=[7,6]$;
+\item terminal cho $\hat A=[2,1]$.
+\end{itemize}
+
+% =====================================================================
+\section{Thuật toán PPO (Clipped Surrogate Objective)}
+
+\subsection{Mục tiêu cài đặt}
+Cài đặt PPO cho không gian hành động liên tục, gồm:
+\begin{itemize}
+\item thu thập rollout theo batch $n_{\text{steps}}$;
+\item tính GAE;
+\item chuẩn hóa advantage theo minibatch;
+\item tối ưu clipped surrogate + value loss + entropy;
+\item cắt gradient theo norm.
+\end{itemize}
+
+\subsection{Công thức}
+Tỷ lệ quan trọng:
+\begin{equation}
+\rho_t(\theta)
+=
+\frac{\pi_\theta(a_t\mid s_t)}
+{\pi_{\theta_{\text{old}}}(a_t\mid s_t)}
+=
+\exp\left(
+\log\pi_\theta(a_t\mid s_t)
+-
+\log\pi_{\theta_{\text{old}}}(a_t\mid s_t)
+\right).
+\end{equation}
+Clipped surrogate:
+\begin{equation}
+L^{\text{CLIP}}(\theta)
+=
+\mathbb{E}_t\left[
+\min\left(
+\rho_t(\theta)\hat A_t,\;
+\operatorname{clip}(\rho_t(\theta),1-\epsilon,1+\epsilon)\hat A_t
+\right)
+\right].
+\end{equation}
+Loss tổng:
+\begin{equation}
+\mathcal{L}
+=
+-\mathbb{E}_t\left[
+\min\left(
+\rho_t\hat A_t,\;
+\operatorname{clip}(\rho_t,1-\epsilon,1+\epsilon)\hat A_t
+\right)
+\right]
++
+c_v\mathbb{E}_t\left[(V_\theta(s_t)-\hat R_t)^2\right]
+-
+c_e\mathbb{E}_t\left[\mathcal{H}[\pi_\theta(\cdot\mid s_t)]\right].
+\end{equation}
+
+\subsection{Cài đặt vòng cập nhật}
+\begin{lstlisting}
+for _ in range(self.n_epochs):
+    idx = np.random.permutation(self.n_steps)
+    for start in range(0, self.n_steps, self.batch_size):
+        b = idx[start:start + self.batch_size]
+        ob_t = torch.as_tensor(ob[b], device=self.device)
+        ac_t = torch.as_tensor(ac[b], device=self.device)
+        old_lp = torch.as_tensor(lp[b], device=self.device)
+        adv_t = torch.as_tensor(adv[b], device=self.device)
+        ret_t = torch.as_tensor(ret_norm[b], device=self.device)
+
+        adv_t = (adv_t - adv_t.mean()) / (adv_t.std() + 1e-8)
+        d = self.net.dist(ob_t)
+        new_lp = d.log_prob(ac_t).sum(-1)
+        ratio = (new_lp - old_lp).exp()
+
+        surr = torch.min(
+            ratio * adv_t,
+            ratio.clamp(1 - self.clip_range, 1 + self.clip_range) * adv_t,
+        )
+        v_pred = self.net.critic(ob_t).squeeze(-1)
+
+        loss = (
+            -surr.mean()
+            + self.vf_coef * (v_pred - ret_t).pow(2).mean()
+            - self.ent_coef * d.entropy().sum(-1).mean()
+        )
+        self.optim.zero_grad()
+        loss.backward()
+        nn.utils.clip_grad_norm_(self.net.parameters(), self.max_grad_norm)
+        self.optim.step()
+\end{lstlisting}
+
+\paragraph{Giải thích các bước.}
+\begin{enumerate}
+\item \texttt{adv\_t} được chuẩn hóa theo mean/std trong từng minibatch.
+\item \texttt{new\_lp} là log-prob của action đã lưu trong rollout.
+\item \texttt{ratio} là $\rho_t$; khởi đầu phải bằng $1$ nếu log-prob khớp.
+\item \texttt{surr} là clipped surrogate; \texttt{ratio.clamp} cắt về
+$[1-\epsilon,1+\epsilon]$.
+\item \texttt{v\_pred} là giá trị Critic; target là \texttt{ret\_norm}.
+\item \texttt{loss} gồm clipped surrogate, value loss và entropy bonus.
+\item \texttt{clip\_grad\_norm\_} giới hạn norm gradient ở $0.5$.
+\end{enumerate}
+
+\subsection{Chuẩn hóa value target}
+Code dùng thống kê chạy của return để chuẩn hóa target Critic:
+\begin{lstlisting}
+self.ret_mean, self.ret_std, self.ret_count = 0.0, 1.0, 0
+...
+ret_norm = (ret - self.ret_mean) / self.ret_std
+\end{lstlisting}
+Critic học trên thước chuẩn hóa, còn khi tính advantage thì đổi ngược về
+thước reward thật:
+\begin{lstlisting}
+def _value(self, obs_t):
+    return self.net.critic(obs_t).squeeze(-1) * self.ret_std + self.ret_mean
+\end{lstlisting}
+Cách này giúp Critic ổn định khi độ lớn reward thay đổi giữa các môi trường.
+
+\subsection{Lỗi đã sửa: log-prob phải tính từ action đã clip}
+Trong \texttt{\_collect}, action được lấy mẫu rồi clip trước khi đưa vào môi trường:
+\begin{lstlisting}
+a = d.sample().squeeze(0)
+a_clip = a.clamp(-self.act_limit, self.act_limit)
+logp = d.log_prob(a_clip).sum(-1)  # log-prob of the executed action
+v = self._value(ot)
+\end{lstlisting}
+Nếu tính \texttt{logp} từ action thô $a$ nhưng môi trường nhận \texttt{a\_clip},
+thì $\rho_t$ ở bước cập nhật sẽ không còn bằng $1$ tại thời điểm bắt đầu, làm
+PPO lệch. Test \texttt{OK 6} kiểm tra điều này.
+
+\subsection{Hyperparameter}
+\begin{table}[H]
+\centering
+\caption{Hyperparameter của custom PPO.}
+\begin{tabular}{ll}
+\toprule
+\textbf{Tham số} & \textbf{Giá trị} \\
+\midrule
+\texttt{gamma} & $0.99$ \\
+\texttt{gae\_lambda} & $0.95$ \\
+\texttt{clip\_range} & $0.2$ \\
+\texttt{ent\_coef} & $0.0$ \\
+\texttt{vf\_coef} & $0.5$ \\
+\texttt{learning\_rate} & $3\times10^{-4}$ \\
+\texttt{max\_grad\_norm} & $0.5$ \\
+\texttt{n\_steps} & $2048$ \\
+\texttt{batch\_size} & $256$ \\
+\texttt{n\_epochs} & $10$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{So sánh với Stable-Baselines3}
+\begin{itemize}
+\item \textbf{PPO/SB3}:\\
+\texttt{MlpPolicy}, \texttt{n\_steps=2048}, \texttt{batch\_size=256},\\
+\texttt{n\_epochs=10}, \texttt{gamma=0.99}, \texttt{gae\_lambda=0.95};\\
+\texttt{clip\_range} và \texttt{ent\_coef} lấy từ
+\texttt{results/best\_configs.json}.
+\item \textbf{SAC/SB3}:\\
+\texttt{buffer\_size=200\_000}, \texttt{batch\_size=256},\\
+\texttt{gamma=0.99}, \texttt{gradient\_steps=1};\\
+\texttt{learning\_rate} và \texttt{train\_freq} lấy từ cấu hình tune.
+\item Cả hai dùng 5 seed; custom/PPO chạy 300k bước,\\
+SAC chạy 150k bước.
+\end{itemize}
+
+% =====================================================================
+\section{Môi trường Gymnasium mô phỏng hệ Pin--PV--Phụ tải}
+
+\subsection{Mục tiêu cài đặt}
+Xây dựng môi trường \texttt{BatteryPVEnv} tuân theo Gymnasium API:
+\begin{itemize}
+\item \texttt{reset()} trả \texttt{(obs, info)};
+\item \texttt{step(action)} trả \texttt{(obs, reward, terminated, truncated, info)};
+\item observation và action có kiểu \texttt{float32}.
+\end{itemize}
+
+\subsection{Không gian trạng thái}
+Với $H=6$, observation có $7+2H=19$ chiều:
+\begin{table}[H]
+\centering
+\caption{Thành phần observation của \texttt{BatteryPVEnv}.}
+\begin{tabular}{lll}
+\toprule
+\textbf{Thành phần} & \textbf{Số chiều} & \textbf{Chuẩn hóa} \\
+\midrule
+SoC hiện tại & 1 & $(s-s_{\min})/(s_{\max}-s_{\min})$ \\
+Giờ (sin) & 1 & $\sin(2\pi h/24)$ \\
+Giờ (cos) & 1 & $\cos(2\pi h/24)$ \\
+Cuối tuần & 1 & $0/1$ \\
+Giá điện hiện tại & 1 & $\pi_t/\max(\pi)$ \\
+Phụ tải hiện tại & 1 & $\ell_t/\max(\ell)$ \\
+PV hiện tại & 1 & $pv_t/\max(pv)$ \\
+\texttt{load\_hat} & 6 & $\hat\ell_{t+k}/\max(\ell)$ \\
+\texttt{pv\_hat} & 6 & $\widehat{pv}_{t+k}/\max(pv)$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{lstlisting}
+def _obs(self):
+    t, b = self.t, self.b
+    k = np.minimum(self.t + 1 + np.arange(self.H), self.n - 1)
+    o = [
+        (self.s - b.smin) / (b.smax - b.smin),
+        np.sin(2 * np.pi * self.hour[t] / 24),
+        np.cos(2 * np.pi * self.hour[t] / 24),
+        self.weekend[t],
+        self.price[t] / self.prs,
+        self.load[t] / self.ls,
+        self.pv[t] / self.ps,
+    ]
+    return np.concatenate(
+        [o, self.load_hat[k] / self.ls, self.pv_hat[k] / self.ps]
+    ).astype(np.float32)
+\end{lstlisting}
+Chỉ số \texttt{k} lấy $H$ giờ kế tiếp và clamp ở cuối chuỗi để không vượt mảng.
+
+\subsection{Không gian hành động}
+\begin{equation}
+a_t\in[-1,1]
+\quad\longmapsto\quad
+p_t=a_tP_{\max}.
+\end{equation}
+Trong code:
+\begin{lstlisting}
+self.action_space = spaces.Box(-1.0, 1.0, shape=(1,), dtype=np.float32)
+\end{lstlisting}
+Sau đó \texttt{battery.step} cắt $p_t$ theo công suất và SoC.
+
+\subsection{Động lực pin}
+\begin{lstlisting}
+def step(s, p_cmd, b):
+    p = float(np.clip(p_cmd, -b.P, b.P))
+    if p > 0:
+        p = min(p, (b.smax - s) / (b.eta_c * b.dt))
+        s2 = s + b.eta_c * p * b.dt
+    else:
+        p = max(p, -(s - b.smin) * b.eta_d / b.dt)
+        s2 = s + p * b.dt / b.eta_d
+    return p, s2
+\end{lstlisting}
+Công thức tương ứng:
+\begin{align}
+s_{t+1} &= s_t+\eta_c p_t\Delta t, && p_t>0,\\
+s_{t+1} &= s_t+\frac{p_t\Delta t}{\eta_d}, && p_t<0.
+\end{align}
+
+\subsection{Chi phí và reward}
+\begin{lstlisting}
+def step_cost(p, load, pv, price, sell, b):
+    net = load - pv + p
+    imp, exp = max(net, 0.0), max(-net, 0.0)
+    return (price * imp - sell * exp + b.kappa * abs(p)) * b.dt, imp, exp
+\end{lstlisting}
+Công thức:
+\begin{equation}
+\text{cost}_t
+=
+\left(
+\pi_t g_t-\pi_t^{\text{sell}}e_t+\kappa|p_t|
+\right)\Delta t,
+\end{equation}
+với
+\begin{equation}
+g_t=\max(\ell_t-pv_t+p_t,0),
+\qquad
+e_t=\max(-(\ell_t-pv_t+p_t),0).
+\end{equation}
+Reward:
+\begin{equation}
+r_t
+=
+-\frac{\text{cost}_t-v_{\text{term}}(s_{t+1}-s_t)}{r_{\text{scale}}}.
+\end{equation}
+Trong code:
+\begin{lstlisting}
+reward = -(cost - self.v_term * (s2 - self.s)) / self.rscale
+\end{lstlisting}
+Với \texttt{v\_term} là giá trị năng lượng cuối kỳ và \texttt{r\_scale} là hệ số
+chuẩn hóa reward.
+
+\subsection{Reset và truncation}
+\begin{lstlisting}
+def reset(self, *, seed=None, options=None):
+    ...
+    self.len = int(options.get("length", self.ep_len))
+    self.len = min(self.len, self.n)
+    if "start" in options:
+        self.t0 = int(options["start"])
+    else:
+        self.t0 = int(self._rng.integers(0, self.n - self.len + 1))
+    self.t = self.t0
+    self.s = self.b.s0 if "s0" not in options else float(options["s0"])
+    self.s_init = self.s
+    return self._obs(), {}
+\end{lstlisting}
+Mỗi episode dài 168 giờ, bắt đầu ngẫu nhiên trên tập dữ liệu. Khi hết episode,
+môi trường trả \texttt{truncated=True}, không phải \texttt{terminated=True}.
+
+\subsection{Tham số hệ thống}
+\begin{table}[H]
+\centering
+\caption{Tham số pin và môi trường.}
+\begin{tabular}{ll}
+\toprule
+\textbf{Tham số} & \textbf{Giá trị} \\
+\midrule
+Dung lượng $E$ & $300$ kWh \\
+Công suất $P_{\max}$ & $100$ kW \\
+Hiệu suất sạc/xả $\eta_c,\eta_d$ & $0.95$ \\
+SoC min/max & $30/270$ kWh \\
+SoC ban đầu $s_0$ & $150$ kWh \\
+Hao mòn $\kappa$ & $500$ đ/kWh \\
+Bước thời gian $\Delta t$ & $1$ giờ \\
+Độ dài episode & $168$ giờ \\
+Số giờ dự báo $H$ & $6$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Kiểm thử và tái lập}
+
+\subsection{Kiểm thử}
+Chạy:
+\begin{lstlisting}[language=bash]
+python tests/test_pipeline.py
+\end{lstlisting}
+Các test chính:
+\begin{table}[H]
+\centering
+\caption{Ý nghĩa các test trong \texttt{tests/test\_pipeline.py}.}
+\begin{tabular}{cl}
+\toprule
+\textbf{Test} & \textbf{Nội dung} \\
+\midrule
+OK 0 & Biểu giá QĐ 4495 chuyển sang QĐ 648 từ 20/03/2019. \\
+OK 1 & Ràng buộc SoC và công suất sau 500 bước ngẫu nhiên. \\
+OK 2 & LP oracle là cận dưới của mọi phương pháp. \\
+OK 3 & Môi trường khớp LP về chi phí. \\
+OK 4 & Tổng reward bằng $-$chi phí hiệu chỉnh. \\
+OK 5 & Gymnasium \texttt{check\_env}. \\
+OK 6 & Custom PPO log-prob tính từ action đã clip. \\
+OK 7 & GAE bootstrap đúng tại truncation, dừng tại terminal. \\
+OK 8 & Dữ liệu liên tục, \texttt{load\_hat} không look-ahead. \\
+OK 9 & Residual bằng 0 trùng khít rule. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Lệnh huấn luyện}
+\begin{lstlisting}[language=bash]
+python scripts/train_sb3.py --algo custom_ppo --steps 300000 --seeds 5
+python scripts/train_sb3.py --algo ppo        --steps 300000 --seeds 5
+python scripts/train_sb3.py --algo sac        --steps 150000 --seeds 5
+\end{lstlisting}
+Kết quả được lưu:
+\begin{itemize}
+\item model: \texttt{results/models/};
+\item monitor: \texttt{results/monitors/};
+\item metrics: \texttt{results/<algo>\_metrics.csv}.
+\end{itemize}
+
+\subsection{Điểm cần lưu ý khi đọc kết quả}
+\begin{itemize}
+\item PPO/SAC dùng số bước tương tác khác nhau; số gradient update cũng khác.
+\item Custom PPO cập nhật theo batch 2048 bước; SAC cập nhật mỗi bước.
+\item So sánh công bằng nên đọc kèm ngân sách và số gradient, không chỉ số bước.
+\item Các seed yếu của PPO/custom PPO có thể rơi vào nghiệm biên SoC; cần xem
+thêm chẩn đoán hành vi thay vì chỉ nhìn trung bình.
+\end{itemize}
+
+\end{document}

@@ -3,8 +3,8 @@
 - Sai số dự báo PV: giữ chính sách cố định, đổi sigma khi dựng pv_hat.
 - Sai số dự báo phụ tải: giữ chính sách cố định, thêm nhiễu log-normal vào
   `load_hat` với sigma riêng (pv_hat giữ ở mức mặc định 0.15).
-- Biểu giá thay đổi: đánh giá zero-shot với biểu giá hiện hành (QĐ 2892/QĐ-BCT
-  và khung giờ QĐ 963/QĐ-BCT, áp dụng từ 01/11/2026).
+- Biểu giá thay đổi: đánh giá zero-shot với biểu giá hiện hành (QĐ 2892/QĐ-BCT,
+  hiệu lực 01/11/2026) và khung giờ QĐ 963/QĐ-BCT (hiệu lực 22/04/2026).
 
 Kết quả:
   results/robustness.csv          - từng seed, kèm saving_ratio_vs_LP

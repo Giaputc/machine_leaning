@@ -1,0 +1,1020 @@
+% report/phan_b_c.tex
+% File độc lập cho Phần B và Phần C.
+% Không sửa main.tex; có thể biên dịch trực tiếp file này.
+
+\documentclass[12pt,a4paper]{report}
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+\usepackage[vietnamese]{babel}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{geometry}
+\geometry{margin=2.5cm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{float}
+\usepackage{tikz}
+
+\newtheorem{theorem}{Định lý}[chapter]
+\newtheorem{lemma}[theorem]{Bổ đề}
+\newtheorem{proposition}[theorem]{Mệnh đề}
+\theoremstyle{definition}
+
+\title{
+  \textbf{PHẦN B -- CHỨNG MINH LÝ THUYẾT} \\
+  \textbf{PHẦN C -- BÀI TẬP VÀ KIỂM CHỨNG SỐ HỌC}
+}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\clearpage
+
+\chapter{Phần B -- Chứng minh lý thuyết}
+
+\section{Bổ đề sai khác hiệu năng (Performance Difference Lemma)}
+
+\paragraph{Công thức xuất phát: Bellman expectation.}
+Đặt
+\begin{align}
+J(\pi)
+&= \mathbb{E}_{\tau\sim\pi}\left[\sum_{t=0}^{\infty}\gamma^t r_t\right],\\
+V^\pi(s)
+&= \mathbb{E}_{\pi}\left[\sum_{t=0}^{\infty}\gamma^t r_t
+\;\middle|\; s_0=s\right],\\
+Q^\pi(s,a)
+&= r(s,a)+\gamma\,\mathbb{E}_{s'\sim P(\cdot\mid s,a)}
+\left[V^\pi(s')\right],\\
+A^\pi(s,a)
+&= Q^\pi(s,a)-V^\pi(s),\\
+d^\pi(s)
+&= (1-\gamma)\sum_{t=0}^{\infty}\gamma^t
+\Pr(s_t=s\mid\pi).
+\end{align}
+Trong đó $d^\pi$ là \emph{phân phối trạng thái chiết khấu} của chính sách $\pi$.
+
+\paragraph{Công thức cần chứng minh: Performance Difference Lemma.}
+\begin{lemma}[Performance Difference Lemma]
+Với mọi chính sách $\pi,\pi'$ và $\gamma\in[0,1)$,
+\begin{equation}
+J(\pi')-J(\pi)
+=
+\frac{1}{1-\gamma}
+\mathbb{E}_{s\sim d^{\pi'}}
+\mathbb{E}_{a\sim\pi'(\cdot\mid s)}
+\left[A^\pi(s,a)\right].
+\label{eq:pdl}
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+\textbf{Bước 1: khai triển advantage theo Bellman.}
+Từ định nghĩa,
+\begin{equation}
+A^\pi(s_t,a_t)
+=
+r_t+\gamma V^\pi(s_{t+1})-V^\pi(s_t).
+\end{equation}
+
+Lấy kỳ vọng theo $a_t\sim\pi'(\cdot\mid s_t)$ và $s_{t+1}\sim P(\cdot\mid s_t,a_t)$:
+\begin{equation}
+\mathbb{E}_{\pi'}\left[A^\pi(s_t,a_t)\mid s_t\right]
+=
+\mathbb{E}_{\pi'}\left[r_t+\gamma V^\pi(s_{t+1})-V^\pi(s_t)\mid s_t\right].
+\end{equation}
+
+\textbf{Bước 2: nhân với $\gamma^t$ và lấy tổng telescoping.}
+Nhân hai vế với $\gamma^t$ rồi cộng từ $t=0$ đến $T-1$:
+\begin{align}
+\sum_{t=0}^{T-1}\gamma^t
+\mathbb{E}_{\pi'}\left[A^\pi(s_t,a_t)\right]
+&=
+\mathbb{E}_{\pi'}\left[\sum_{t=0}^{T-1}\gamma^t r_t\right]
++
+\sum_{t=0}^{T-1}\gamma^t
+\left(\gamma V^\pi(s_{t+1})-V^\pi(s_t)\right)\\
+&=
+\mathbb{E}_{\pi'}\left[\sum_{t=0}^{T-1}\gamma^t r_t\right]
++
+\gamma^T\mathbb{E}_{\pi'}\left[V^\pi(s_T)\right]
+-
+\mathbb{E}\left[V^\pi(s_0)\right].
+\end{align}
+Số hạng cuối là tổng telescoping:
+\begin{equation}
+\sum_{t=0}^{T-1}\gamma^t
+\left(\gamma V^\pi(s_{t+1})-V^\pi(s_t)\right)
+=
+\gamma^T V^\pi(s_T)-V^\pi(s_0).
+\end{equation}
+
+\textbf{Bước 3: cho $T\to\infty$.}
+Vì $V^\pi$ bị chặn và $\gamma^T\to0$,
+\begin{equation}
+\mathbb{E}_{\tau\sim\pi'}
+\left[\sum_{t=0}^{\infty}\gamma^t A^\pi(s_t,a_t)\right]
+=
+J(\pi')-J(\pi).
+\end{equation}
+
+\textbf{Bước 4: đổi sang phân phối trạng thái chiết khấu.}
+Vì
+\begin{equation}
+d^{\pi'}(s)
+=
+(1-\gamma)\sum_{t=0}^{\infty}\gamma^t
+\Pr(s_t=s\mid\pi'),
+\end{equation}
+nên
+\begin{align}
+\mathbb{E}_{\tau\sim\pi'}
+\left[\sum_{t=0}^{\infty}\gamma^t A^\pi(s_t,a_t)\right]
+&=
+\sum_{t=0}^{\infty}\gamma^t
+\sum_s \Pr(s_t=s\mid\pi')
+\mathbb{E}_{a\sim\pi'}\left[A^\pi(s,a)\right]\\
+&=
+\frac{1}{1-\gamma}
+\sum_s d^{\pi'}(s)
+\mathbb{E}_{a\sim\pi'}\left[A^\pi(s,a)\right]\\
+&=
+\frac{1}{1-\gamma}
+\mathbb{E}_{s\sim d^{\pi'}}
+\mathbb{E}_{a\sim\pi'}\left[A^\pi(s,a)\right].
+\end{align}
+Kết hợp với Bước 3, ta được~\eqref{eq:pdl}.
+\end{proof}
+
+% =====================================================================
+\section{Cận cải thiện đơn điệu của TRPO (Nâng cao)}
+
+\paragraph{Công thức xuất phát: surrogate $L_\pi(\pi')$.}
+Đặt
+\begin{equation}
+L_\pi(\pi')
+=
+J(\pi)
++
+\frac{1}{1-\gamma}
+\mathbb{E}_{s\sim d^\pi}
+\mathbb{E}_{a\sim\pi'(\cdot\mid s)}
+\left[A^\pi(s,a)\right].
+\end{equation}
+
+\paragraph{Công thức cần chứng minh: cận TRPO.}
+\begin{theorem}[Cận cải thiện TRPO]
+Với
+\begin{equation}
+\alpha=\max_s d_{\mathrm{TV}}
+\left(\pi(\cdot\mid s),\pi'(\cdot\mid s)\right),
+\qquad
+\epsilon=\max_{s,a}|A^\pi(s,a)|,
+\end{equation}
+ta có
+\begin{equation}
+J(\pi')
+\ge
+L_\pi(\pi')
+-
+\frac{4\epsilon\gamma}{(1-\gamma)^2}\alpha^2.
+\label{eq:trpo-bound}
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+\textbf{Bước 1: trừ hai biểu thức.}
+Từ PDL,
+\begin{align}
+J(\pi')-L_\pi(\pi')
+&=
+\frac{1}{1-\gamma}
+\mathbb{E}_{s\sim d^{\pi'}}
+\mathbb{E}_{a\sim\pi'}\left[A^\pi(s,a)\right]
+-
+\frac{1}{1-\gamma}
+\mathbb{E}_{s\sim d^\pi}
+\mathbb{E}_{a\sim\pi'}\left[A^\pi(s,a)\right]\\
+&=
+\frac{1}{1-\gamma}
+\mathbb{E}_{s}\left[
+\left(d^{\pi'}(s)-d^\pi(s)\right)
+\mathbb{E}_{a\sim\pi'}\left[A^\pi(s,a)\right]
+\right].
+\end{align}
+
+\textbf{Bước 2: chặn sai khác advantage bằng TV.}
+Với mỗi $s$,
+\begin{equation}
+\left|
+\mathbb{E}_{a\sim\pi'}A^\pi(s,a)
+-
+\mathbb{E}_{a\sim\pi}A^\pi(s,a)
+\right|
+\le
+2\alpha\epsilon.
+\end{equation}
+Mà $\mathbb{E}_{a\sim\pi}A^\pi(s,a)=0$, nên
+\begin{equation}
+\left|
+\mathbb{E}_{a\sim\pi'}A^\pi(s,a)
+\right|
+\le
+2\alpha\epsilon.
+\end{equation}
+
+\textbf{Bước 3: chặn sai khác phân phối trạng thái.}
+Dùng bất đẳng thức coupling cho hai transition kernel:
+\begin{equation}
+\left\|d^{\pi'}-d^\pi\right\|_1
+\le
+\frac{2\gamma\alpha}{1-\gamma+\gamma\alpha}
+\le
+\frac{2\gamma\alpha}{1-\gamma}.
+\label{eq:state-tv}
+\end{equation}
+Thật vậy, sau $t$ bước, xác suất hai quỹ đạo còn khác nhau bị chặn bởi
+$1-(1-\alpha)^t$, nên
+\begin{align}
+\left\|d^{\pi'}-d^\pi\right\|_1
+&\le
+(1-\gamma)\sum_{t=0}^{\infty}\gamma^t
+\cdot 2\left(1-(1-\alpha)^t\right)\\
+&=
+2\left[
+1-\frac{1-\gamma}{1-\gamma(1-\alpha)}
+\right]\\
+&=
+\frac{2\gamma\alpha}{1-\gamma+\gamma\alpha}.
+\end{align}
+
+\textbf{Bước 4: ghép các cận.}
+Từ Bước 1--3,
+\begin{align}
+\left|J(\pi')-L_\pi(\pi')\right|
+&\le
+\frac{1}{1-\gamma}
+\left\|d^{\pi'}-d^\pi\right\|_1
+\cdot
+2\alpha\epsilon\\
+&\le
+\frac{1}{1-\gamma}
+\cdot
+\frac{2\gamma\alpha}{1-\gamma}
+\cdot
+2\alpha\epsilon\\
+&=
+\frac{4\epsilon\gamma}{(1-\gamma)^2}\alpha^2.
+\end{align}
+Do đó
+\begin{equation}
+J(\pi')
+\ge
+L_\pi(\pi')
+-
+\frac{4\epsilon\gamma}{(1-\gamma)^2}\alpha^2.
+\end{equation}
+\end{proof}
+
+% =====================================================================
+\section{Tính chất của GAE}
+
+\paragraph{Công thức xuất phát: TD residual và GAE.}
+Đặt
+\begin{equation}
+\delta_t
+=
+r_t+\gamma V(s_{t+1})-V(s_t),
+\end{equation}
+\begin{equation}
+\hat A_t^{\mathrm{GAE}(\gamma,\lambda)}
+=
+\sum_{l=0}^{\infty}(\gamma\lambda)^l\delta_{t+l}.
+\label{eq:gae}
+\end{equation}
+
+\begin{proposition}
+Với mọi $\lambda\in[0,1]$:
+\begin{enumerate}
+\item Nếu $\lambda=0$ thì $\hat A_t=\delta_t$ (TD(0)).
+\item Nếu $\lambda=1$ thì
+\begin{equation}
+\hat A_t
+=
+\sum_{l=0}^{\infty}\gamma^l r_{t+l}-V(s_t)
+\end{equation}
+(lợi thế Monte Carlo trừ baseline).
+\item Nếu $V=V^\pi$ thì
+\begin{equation}
+\mathbb{E}\left[\hat A_t\mid s_t,a_t\right]
+=
+A^\pi(s_t,a_t).
+\end{equation}
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+\textbf{Trường hợp $\lambda=0$.}
+Thay $\lambda=0$ vào~\eqref{eq:gae}:
+\begin{equation}
+\hat A_t
+=
+(\gamma\cdot0)^0\delta_t
+=
+\delta_t.
+\end{equation}
+
+\textbf{Trường hợp $\lambda=1$.}
+Thay $\lambda=1$:
+\begin{equation}
+\hat A_t
+=
+\sum_{l=0}^{\infty}\gamma^l\delta_{t+l}
+=
+\sum_{l=0}^{\infty}\gamma^l
+\left(r_{t+l}+\gamma V(s_{t+l+1})-V(s_{t+l})\right).
+\end{equation}
+Tách tổng:
+\begin{align}
+\hat A_t
+&=
+\sum_{l=0}^{\infty}\gamma^l r_{t+l}
++
+\sum_{l=0}^{\infty}\gamma^{l+1}V(s_{t+l+1})
+-
+\sum_{l=0}^{\infty}\gamma^l V(s_{t+l})\\
+&=
+\sum_{l=0}^{\infty}\gamma^l r_{t+l}
++
+\sum_{m=1}^{\infty}\gamma^{m}V(s_{t+m})
+-
+V(s_t)
+-
+\sum_{m=1}^{\infty}\gamma^{m}V(s_{t+m})\\
+&=
+\sum_{l=0}^{\infty}\gamma^l r_{t+l}-V(s_t).
+\end{align}
+
+\textbf{Trường hợp $V=V^\pi$: không chệch.}
+Với $l=0$:
+\begin{equation}
+\mathbb{E}\left[\delta_t\mid s_t,a_t\right]
+=
+Q^\pi(s_t,a_t)-V^\pi(s_t)
+=
+A^\pi(s_t,a_t).
+\end{equation}
+Với $l\ge1$, dùng tower property:
+\begin{align}
+\mathbb{E}\left[\delta_{t+l}\mid s_t,a_t\right]
+&=
+\mathbb{E}\left[
+\mathbb{E}\left[\delta_{t+l}\mid s_{t+l},a_{t+l}\right]
+\mid s_t,a_t
+\right]\\
+&=
+\mathbb{E}\left[
+A^\pi(s_{t+l},a_{t+l})
+\mid s_t,a_t
+\right].
+\end{align}
+Lấy kỳ vọng theo $a_{t+l}\sim\pi(\cdot\mid s_{t+l})$:
+\begin{equation}
+\mathbb{E}_{a_{t+l}\sim\pi}
+\left[A^\pi(s_{t+l},a_{t+l})\right]
+=
+0.
+\end{equation}
+Do đó
+\begin{equation}
+\mathbb{E}\left[\delta_{t+l}\mid s_t,a_t\right]=0
+\qquad(l\ge1).
+\end{equation}
+Suy ra
+\begin{align}
+\mathbb{E}\left[\hat A_t\mid s_t,a_t\right]
+&=
+\mathbb{E}\left[\delta_t\mid s_t,a_t\right]
++
+\sum_{l=1}^{\infty}(\gamma\lambda)^l
+\mathbb{E}\left[\delta_{t+l}\mid s_t,a_t\right]\\
+&=
+A^\pi(s_t,a_t).
+\end{align}
+\end{proof}
+
+% =====================================================================
+\section{Hàm mục tiêu cắt của PPO}
+
+\paragraph{Công thức xuất phát: tỷ lệ quan trọng.}
+Đặt
+\begin{equation}
+\rho_t(\theta)
+=
+\frac{\pi_\theta(a_t\mid s_t)}
+{\pi_{\theta_{\mathrm{old}}}(a_t\mid s_t)}.
+\end{equation}
+Mục tiêu PPO:
+\begin{equation}
+L^{\mathrm{CLIP}}(\theta)
+=
+\mathbb{E}_t\left[
+\min\left(
+\rho_t(\theta)\hat A_t,\;
+\operatorname{clip}\left(\rho_t(\theta),1-\epsilon,1+\epsilon\right)\hat A_t
+\right)
+\right].
+\label{eq:ppo-clip}
+\end{equation}
+
+\begin{proposition}
+Với mọi $\theta$,
+\begin{equation}
+L^{\mathrm{CLIP}}(\theta)
+\le
+\mathbb{E}_t\left[\rho_t(\theta)\hat A_t\right].
+\end{equation}
+Ngoài ra, gradient của số hạng bị cắt bằng $0$ khi $\rho_t$ vượt ra ngoài
+$[1-\epsilon,1+\epsilon]$ theo hướng làm tăng mục tiêu.
+\end{proposition}
+
+\begin{proof}
+\textbf{Bước 1: bất đẳng thức.}
+Với từng mẫu,
+\begin{equation}
+\min\left(\rho_t\hat A_t,\operatorname{clip}(\rho_t,1-\epsilon,1+\epsilon)\hat A_t\right)
+\le
+\rho_t\hat A_t.
+\end{equation}
+Lấy kỳ vọng theo $t$ được điều phải chứng minh.
+
+\textbf{Bước 2: phân nhánh theo dấu của $\hat A_t$.}
+Với $\hat A_t>0$:
+\begin{equation}
+L_t^{\mathrm{CLIP}}
+=
+\begin{cases}
+\rho_t\hat A_t, & \rho_t\le1+\epsilon,\\
+(1+\epsilon)\hat A_t, & \rho_t>1+\epsilon.
+\end{cases}
+\end{equation}
+Với $\hat A_t<0$:
+\begin{equation}
+L_t^{\mathrm{CLIP}}
+=
+\begin{cases}
+(1-\epsilon)\hat A_t, & \rho_t<1-\epsilon,\\
+\rho_t\hat A_t, & \rho_t\ge1-\epsilon.
+\end{cases}
+\end{equation}
+
+\textbf{Bước 3: gradient triệt tiêu.}
+Khi $\hat A_t>0$ và $\rho_t>1+\epsilon$, mục tiêu là hằng số
+$(1+\epsilon)\hat A_t$ theo $\theta$, nên
+\begin{equation}
+\nabla_\theta L_t^{\mathrm{CLIP}}=0.
+\end{equation}
+Khi $\hat A_t<0$ và $\rho_t<1-\epsilon$, mục tiêu là hằng số
+$(1-\epsilon)\hat A_t$, nên gradient cũng bằng $0$.
+\end{proof}
+
+% =====================================================================
+\section{Phân kỳ KL giữa hai chính sách Gauss và Gradient chính sách}
+
+\paragraph{Công thức xuất phát: KL hai Gauss cùng phương sai.}
+Cho
+\begin{equation}
+p=\mathcal{N}(\mu_1,\sigma^2 I),
+\qquad
+q=\mathcal{N}(\mu_2,\sigma^2 I)
+\end{equation}
+trong $\mathbb{R}^d$.
+
+\paragraph{Công thức cần chứng minh.}
+\begin{equation}
+\mathrm{KL}(p\|q)
+=
+\frac{\|\mu_1-\mu_2\|^2}{2\sigma^2}.
+\label{eq:kl-iso}
+\end{equation}
+
+\begin{proof}
+\textbf{Bước 1: viết log tỷ lệ.}
+\begin{align}
+\log\frac{p(x)}{q(x)}
+&=
+-\frac{\|x-\mu_1\|^2}{2\sigma^2}
++
+\frac{\|x-\mu_2\|^2}{2\sigma^2}\\
+&=
+\frac{\|x-\mu_2\|^2-\|x-\mu_1\|^2}{2\sigma^2}.
+\end{align}
+
+\textbf{Bước 2: lấy kỳ vọng dưới $p$.}
+Đặt $x=\mu_1+\sigma z$ với $z\sim\mathcal{N}(0,I)$. Khi đó
+\begin{align}
+\mathbb{E}_p\|x-\mu_1\|^2
+&=
+\sigma^2\mathbb{E}\|z\|^2
+=
+d\sigma^2,\\
+\mathbb{E}_p\|x-\mu_2\|^2
+&=
+\|\mu_1-\mu_2\|^2+d\sigma^2.
+\end{align}
+
+\textbf{Bước 3: trừ và chia.}
+\begin{align}
+\mathrm{KL}(p\|q)
+&=
+\mathbb{E}_p\left[\log\frac{p(x)}{q(x)}\right]\\
+&=
+\frac{
+\left(\|\mu_1-\mu_2\|^2+d\sigma^2\right)-d\sigma^2
+}{2\sigma^2}\\
+&=
+\frac{\|\mu_1-\mu_2\|^2}{2\sigma^2}.
+\end{align}
+\end{proof}
+
+\paragraph{Công thức score function cho Gauss chéo.}
+Với
+\begin{equation}
+\pi_\theta(a\mid s)
+=
+\mathcal{N}\left(\mu_\theta(s),\Sigma_\theta(s)\right),
+\qquad
+\Sigma_\theta=\operatorname{diag}(\sigma_1^2,\dots,\sigma_d^2),
+\end{equation}
+ta có
+\begin{equation}
+\nabla_\theta\log\pi_\theta(a\mid s)
+=
+(\nabla_\theta\mu)^\top\Sigma^{-1}(a-\mu)
++
+\frac12(a-\mu)^\top\Sigma^{-1}
+(\nabla_\theta\Sigma)\Sigma^{-1}(a-\mu)
+-
+\frac12\operatorname{tr}\left(\Sigma^{-1}\nabla_\theta\Sigma\right).
+\end{equation}
+Nếu tham số hóa theo $\log\sigma_j$ thì
+\begin{equation}
+\nabla_\theta\log\pi_\theta(a\mid s)
+=
+\sum_{j=1}^d
+\left[
+\frac{a_j-\mu_j}{\sigma_j^2}\nabla_\theta\mu_j
++
+\left(
+\frac{(a_j-\mu_j)^2}{\sigma_j^2}-1
+\right)
+\nabla_\theta\log\sigma_j
+\right].
+\end{equation}
+
+\paragraph{Log-derivative trick.}
+Với điều kiện chính quy,
+\begin{equation}
+\nabla_\theta\mathbb{E}_{a\sim\pi_\theta}[f(a)]
+=
+\mathbb{E}_{a\sim\pi_\theta}
+\left[f(a)\nabla_\theta\log\pi_\theta(a)\right].
+\end{equation}
+Đây là công thức được dùng để suy ra gradient chính sách.
+
+% =====================================================================
+\section{Cận dưới quy hoạch tuyến tính biết trước tương lai}
+
+\paragraph{Công thức xuất phát: mô hình LP.}
+Xét $T$ bước với các biến:
+$c_t$ (sạc), $d_t$ (xả), $g_t$ (mua điện lưới), $e_t$ (bán điện),
+$s_t$ (trạng thái pin). Bài toán LP trong \texttt{src/lp.py} là
+\begin{align}
+\min\quad
+&\sum_{t=0}^{T-1}
+\left[
+\kappa(c_t+d_t)\Delta t
++
+\pi_t g_t\Delta t
+-
+\pi_t^{\mathrm{sell}} e_t\Delta t
+\right]
+-
+v_{\mathrm{term}}(s_T-s_0),\\
+\text{s.t.}\quad
+&s_{t+1}
+=
+s_t+\eta_c c_t\Delta t-\frac{d_t\Delta t}{\eta_d},\\
+&g_t-e_t-c_t+d_t=\ell_t-pv_t,\\
+&0\le c_t,d_t\le P,\\
+&s_{\min}\le s_t\le s_{\max},\\
+&g_t,e_t\ge0.
+\end{align}
+
+\paragraph{Công thức cần chứng minh: LP là cận dưới.}
+\begin{proposition}
+Gọi $V^*_{\mathrm{LP}}$ là giá trị tối ưu của LP biết trước toàn bộ tương lai.
+Với mọi chính sách nhân quả $\pi$,
+\begin{equation}
+\mathbb{E}_{\tau\sim\pi}
+\left[\text{adj\_cost}(\tau)\right]
+\ge
+V^*_{\mathrm{LP}}.
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+\textbf{Bước 1: quỹ đạo của mọi chính sách nhân quả đều khả thi cho LP.}
+Môi trường mô phỏng áp đúng:
+\begin{itemize}
+\item động lực SoC;
+\item cân bằng năng lượng;
+\item giới hạn công suất sạc/xả;
+\item giới hạn SoC;
+\item điều kiện không âm của $g_t,e_t$.
+\end{itemize}
+Do đó, với mọi quỹ đạo sinh bởi $\pi$, bộ biến
+$(c_t,d_t,g_t,e_t,s_t)$ tương ứng là một điểm khả thi của LP.
+
+\textbf{Bước 2: mọi điểm khả thi có chi phí không nhỏ hơn optimum.}
+Theo định nghĩa,
+\begin{equation}
+\text{adj\_cost}(\tau)
+\ge
+V^*_{\mathrm{LP}}
+\qquad
+\text{với mọi $\tau$ khả thi}.
+\end{equation}
+
+\textbf{Bước 3: lấy kỳ vọng.}
+Vì bất đẳng thức đúng với từng quỹ đạo,
+\begin{equation}
+\mathbb{E}_{\tau\sim\pi}
+\left[\text{adj\_cost}(\tau)\right]
+\ge
+V^*_{\mathrm{LP}}.
+\end{equation}
+LP biết trước tương lai là một \emph{information relaxation}: nó được phép dùng nhiều thông tin hơn chính sách nhân quả, nên giá trị tối ưu của nó là cận dưới.
+\end{proof}
+
+% =====================================================================
+\chapter{Phần C -- Bài tập và kiểm chứng số học}
+
+\section{Bài tập 1: Tính tay $\delta_t$ và $\hat{A}_t$ trên quỹ đạo 5 bước}
+
+\paragraph{Công thức 1: TD residual.}
+\begin{equation}
+\delta_t
+=
+r_t+\gamma V(s_{t+1})-V(s_t).
+\end{equation}
+
+\paragraph{Công thức 2: GAE recursion.}
+\begin{equation}
+\hat A_t
+=
+\delta_t+\gamma\lambda\hat A_{t+1},
+\qquad
+\hat A_4=\delta_4.
+\end{equation}
+
+\paragraph{Dữ liệu tính tay.}
+Chọn
+\begin{equation}
+\gamma=0.99,\qquad \lambda=0.95,\qquad \gamma\lambda=0.9405.
+\end{equation}
+Quỹ đạo 5 bước:
+\begin{center}
+\begin{tabular}{cccccc}
+\toprule
+$t$ & $r_t$ & $V(s_t)$ & $V(s_{t+1})$ & $\delta_t$ & $\hat A_t$ \\
+\midrule
+0 & $1.0$  & $0.50$ & $0.60$ & $1.0940$  & $1.07585$ \\
+1 & $0.5$  & $0.60$ & $0.55$ & $0.4445$  & $-0.01930$ \\
+2 & $0.2$  & $0.55$ & $0.40$ & $0.0460$  & $-0.49314$ \\
+3 & $0.0$  & $0.40$ & $0.30$ & $-0.1030$ & $-0.57325$ \\
+4 & $-0.2$ & $0.30$ & $0.00$ & $-0.5000$ & $-0.50000$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Cách tính $\delta_t$.}
+\begin{align}
+\delta_0
+&=1.0+0.99(0.60)-0.50
+=1.0940,\\
+\delta_1
+&=0.5+0.99(0.55)-0.60
+=0.4445,\\
+\delta_2
+&=0.2+0.99(0.40)-0.55
+=0.0460,\\
+\delta_3
+&=0.0+0.99(0.30)-0.40
+=-0.1030,\\
+\delta_4
+&=-0.2+0.99(0.00)-0.30
+=-0.5000.
+\end{align}
+
+\paragraph{Cách tính $\hat A_t$ bằng đệ quy ngược.}
+\begin{align}
+\hat A_4
+&=\delta_4
+=-0.50000,\\
+\hat A_3
+&=\delta_3+\gamma\lambda\hat A_4
+=-0.1030+0.9405(-0.5000)
+=-0.57325,\\
+\hat A_2
+&=\delta_2+\gamma\lambda\hat A_3
+=0.0460+0.9405(-0.57325)
+=-0.49314,\\
+\hat A_1
+&=\delta_1+\gamma\lambda\hat A_2
+=0.4445+0.9405(-0.49314)
+=-0.01930,\\
+\hat A_0
+&=\delta_0+\gamma\lambda\hat A_1
+=1.0940+0.9405(-0.01930)
+=1.07585.
+\end{align}
+
+\paragraph{Kiểm tra bằng khai triển trực tiếp.}
+Ví dụ với $\hat A_2$:
+\begin{align}
+\hat A_2
+&=
+\delta_2+\gamma\lambda\delta_3+(\gamma\lambda)^2\delta_4\\
+&=
+0.0460+0.9405(-0.1030)+(0.9405)^2(-0.5000)\\
+&=
+0.0460-0.09687-0.44227\\
+&=
+-0.49314.
+\end{align}
+Kết quả trùng với đệ quy ngược.
+
+% =====================================================================
+\section{Bài tập 2: Đồ thị $L^{\mathrm{CLIP}}$ theo $\rho_t$}
+
+\paragraph{Công thức xuất phát.}
+\begin{equation}
+L^{\mathrm{CLIP}}(\rho)
+=
+\min\left(
+\rho\hat A,\;
+\operatorname{clip}(\rho,1-\epsilon,1+\epsilon)\hat A
+\right).
+\end{equation}
+
+\paragraph{Biến đổi: dạng từng khúc.}
+Với $\hat A>0$:
+\begin{equation}
+L^{\mathrm{CLIP}}(\rho)
+=
+\begin{cases}
+\rho\hat A, & \rho\le1+\epsilon,\\
+(1+\epsilon)\hat A, & \rho>1+\epsilon.
+\end{cases}
+\end{equation}
+Với $\hat A<0$:
+\begin{equation}
+L^{\mathrm{CLIP}}(\rho)
+=
+\begin{cases}
+(1-\epsilon)\hat A, & \rho<1-\epsilon,\\
+\rho\hat A, & \rho\ge1-\epsilon.
+\end{cases}
+\end{equation}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=2.8]
+  % trục
+  \draw[->] (0,0) -- (1.65,0) node[right] {$\rho$};
+  \draw[->] (0,-1.6) -- (0,1.6) node[above] {$L^{\mathrm{CLIP}}$};
+  % biên clip
+  \draw[dashed] (0.8,-1.6) -- (0.8,1.6);
+  \draw[dashed] (1.2,-1.6) -- (1.2,1.6);
+  \node[below] at (0.8,-1.55) {$1-\epsilon$};
+  \node[below] at (1.2,-1.55) {$1+\epsilon$};
+  % A = +1
+  \draw[very thick,blue] (0,0) -- (1.2,1.2) -- (1.6,1.2);
+  \node[blue,right] at (1.6,1.2) {$\hat A=+1$};
+  % A = -1
+  \draw[very thick,red] (0,-0.8) -- (0.8,-0.8) -- (1.6,-1.6);
+  \node[red,right] at (1.6,-1.6) {$\hat A=-1$};
+  \fill (1.2,1.2) circle (1.5pt);
+  \fill (0.8,-0.8) circle (1.5pt);
+\end{tikzpicture}
+\caption{Đồ thị $L^{\mathrm{CLIP}}$ với $\epsilon=0.2$ cho hai trường hợp
+$\hat A=+1$ và $\hat A=-1$. Vùng nằm ngang là vùng gradient bị triệt tiêu.}
+\label{fig:lclip}
+\end{figure}
+
+\paragraph{Giải thích cơ chế cắt.}
+\begin{itemize}
+\item Với $\hat A>0$, khi $\rho>1+\epsilon$, mục tiêu bị chặn trên bởi
+$(1+\epsilon)\hat A$; tăng xác suất hành động tốt quá mạnh không còn được thưởng thêm.
+\item Với $\hat A<0$, khi $\rho<1-\epsilon$, mục tiêu bị chặn dưới bởi
+$(1-\epsilon)\hat A$; giảm xác suất hành động xấu quá mạnh không còn được thưởng thêm.
+\item Nhờ vậy PPO hạn chế bước cập nhật quá lớn, đổi lại tốc độ học chậm hơn.
+\end{itemize}
+
+% =====================================================================
+\section{Bài tập 3: KL giữa hai chính sách Gauss đa biến và kiểm chứng Monte Carlo}
+
+\paragraph{Công thức xuất phát: KL hai Gauss tổng quát.}
+Cho
+\begin{equation}
+p=\mathcal{N}(\mu_1,\Sigma_1),
+\qquad
+q=\mathcal{N}(\mu_2,\Sigma_2).
+\end{equation}
+Khi đó
+\begin{equation}
+\mathrm{KL}(p\|q)
+=
+\frac12\left[
+\log\frac{|\Sigma_2|}{|\Sigma_1|}
++
+\operatorname{tr}\left(\Sigma_2^{-1}\Sigma_1\right)
++
+(\mu_2-\mu_1)^\top\Sigma_2^{-1}(\mu_2-\mu_1)
+-
+d
+\right].
+\label{eq:kl-general}
+\end{equation}
+
+\paragraph{Biến đổi 1: viết log mật độ.}
+\begin{align}
+\log p(x)
+&=
+-\frac d2\log(2\pi)
+-\frac12\log|\Sigma_1|
+-\frac12(x-\mu_1)^\top\Sigma_1^{-1}(x-\mu_1),\\
+\log q(x)
+&=
+-\frac d2\log(2\pi)
+-\frac12\log|\Sigma_2|
+-\frac12(x-\mu_2)^\top\Sigma_2^{-1}(x-\mu_2).
+\end{align}
+
+\paragraph{Biến đổi 2: lấy kỳ vọng dưới $p$.}
+Với $x\sim p$,
+\begin{align}
+\mathbb{E}_p\left[(x-\mu_2)^\top\Sigma_2^{-1}(x-\mu_2)\right]
+&=
+\operatorname{tr}\left(\Sigma_2^{-1}\Sigma_1\right)
++
+(\mu_2-\mu_1)^\top\Sigma_2^{-1}(\mu_2-\mu_1),\\
+\mathbb{E}_p\left[(x-\mu_1)^\top\Sigma_1^{-1}(x-\mu_1)\right]
+&=
+d.
+\end{align}
+Thay vào $\mathrm{KL}(p\|q)=\mathbb{E}_p[\log p(x)-\log q(x)]$ được~\eqref{eq:kl-general}.
+
+\paragraph{Trường hợp chéo.}
+Nếu $\Sigma_1=\operatorname{diag}(\sigma_{1j}^2)$ và
+$\Sigma_2=\operatorname{diag}(\sigma_{2j}^2)$ thì
+\begin{equation}
+\mathrm{KL}(p\|q)
+=
+\frac12\sum_{j=1}^d
+\left[
+\frac{\sigma_{1j}^2}{\sigma_{2j}^2}
++
+\frac{(\mu_{2j}-\mu_{1j})^2}{\sigma_{2j}^2}
+-
+1
++
+2\log\frac{\sigma_{2j}}{\sigma_{1j}}
+\right].
+\end{equation}
+
+\paragraph{Công thức Monte Carlo.}
+Lấy $x_n\sim p$ độc lập:
+\begin{equation}
+\hat D_N
+=
+\frac1N\sum_{n=1}^N
+\left[\log p(x_n)-\log q(x_n)\right].
+\end{equation}
+Khi đó $\mathbb{E}[\hat D_N]=\mathrm{KL}(p\|q)$. Theo định lý giới hạn trung tâm,
+\begin{equation}
+\sqrt N\left(\hat D_N-\mathrm{KL}(p\|q)\right)
+\overset{d}{\longrightarrow}
+\mathcal{N}(0,\sigma_{\mathrm{KL}}^2),
+\end{equation}
+và sai số chuẩn xấp xỉ
+\begin{equation}
+\mathrm{SE}(\hat D_N)
+=
+\frac{s_N}{\sqrt N},
+\end{equation}
+với $s_N$ là độ lệch chuẩn mẫu của các giá trị
+$\log p(x_n)-\log q(x_n)$.
+
+\paragraph{Ví dụ số.}
+Chọn $d=2$,
+\begin{equation}
+\mu_1=(0,0),\quad \mu_2=(1,-0.5),\quad
+\sigma_1=(1,2),\quad \sigma_2=(1.5,1).
+\end{equation}
+Công thức đóng cho
+\begin{equation}
+\mathrm{KL}(p\|q)=1.281762.
+\end{equation}
+Bảng dưới là một lần chạy Monte Carlo minh họa với seed cố định:
+\begin{center}
+\begin{tabular}{rrr}
+\toprule
+$N$ & $\hat D_N$ & $\mathrm{SE}$ \\
+\midrule
+$10^2$ & $1.7533$ & $0.3055$ \\
+$10^3$ & $1.2404$ & $0.0761$ \\
+$10^4$ & $1.3265$ & $0.0243$ \\
+$10^5$ & $1.2798$ & $0.00764$ \\
+$10^6$ & $1.2841$ & $0.00242$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Sai số giảm theo $O(1/\sqrt N)$, phù hợp với công thức sai số chuẩn.
+
+% =====================================================================
+\section{Bài tập 4: Khảo sát độ nhạy PPO trên Pendulum (5 hạt giống)}
+
+\paragraph{Công thức 1: mục tiêu PPO.}
+\begin{equation}
+L^{\mathrm{CLIP}}(\theta)
+=
+\mathbb{E}_t\left[
+\min\left(
+\rho_t(\theta)\hat A_t,\;
+\operatorname{clip}(\rho_t(\theta),1-\epsilon,1+\epsilon)\hat A_t
+\right)
+\right].
+\end{equation}
+
+\paragraph{Công thức 2: GAE.}
+\begin{equation}
+\hat A_t
+=
+\sum_{l=0}^{\infty}(\gamma\lambda)^l
+\left(r_{t+l}+\gamma V(s_{t+l+1})-V(s_{t+l})\right).
+\end{equation}
+
+\paragraph{Thiết kế khảo sát.}
+\begin{itemize}
+\item Môi trường: \texttt{Pendulum-v1} (hành động liên tục).
+\item Số hạt giống: $5$ seed độc lập.
+\item Siêu tham số cố định:
+$\gamma=0.99$, $\lambda=0.95$, $\mathrm{lr}=3\times10^{-4}$,
+$n_{\mathrm{steps}}=2048$, batch size $64$, $10$ epoch.
+\item Biến khảo sát: $\epsilon\in\{0.1,0.2,0.3\}$.
+\item Ngân sách: $100{,}000$ bước mỗi lần chạy.
+\item Đánh giá: return trung bình của $20$ episode cuối.
+\end{itemize}
+
+\paragraph{Công thức thống kê.}
+Gọi $R_i$ là return của seed $i$:
+\begin{align}
+\bar R
+&=
+\frac15\sum_{i=1}^5 R_i,\\
+s_R
+&=
+\sqrt{\frac{1}{4}\sum_{i=1}^5\left(R_i-\bar R\right)^2},\\
+\mathrm{CI}_{95\%}
+&=
+\bar R\pm t_{0.975,4}\frac{s_R}{\sqrt5},
+\qquad t_{0.975,4}=2.776.
+\end{align}
+
+\paragraph{Công thức độ nhạy.}
+Với mỗi mức $\epsilon_k$,
+\begin{equation}
+\Delta
+=
+\max_k\bar R_k-\min_k\bar R_k,
+\qquad
+\mathrm{CV}_k
+=
+\frac{s_{R_k}}{|\bar R_k|}.
+\end{equation}
+$\Delta$ càng lớn thì PPO càng nhạy với $\epsilon$; $\mathrm{CV}$ càng lớn thì kết quả càng phân tán giữa các seed.
+
+\paragraph{Cách diễn giải.}
+\begin{itemize}
+\item $\epsilon$ nhỏ: cập nhật thận trọng, đường cong ổn định hơn nhưng có thể học chậm.
+\item $\epsilon$ lớn: cập nhật mạnh hơn, có thể học nhanh hơn nhưng dễ dao động hoặc sụp.
+\item Kết luận chỉ nên dựa trên trung bình $\pm$ độ lệch chuẩn và CI $95\%$, không dựa trên một seed duy nhất.
+\end{itemize}
+
+\paragraph{Ghi chú.}
+Phần này trình bày công thức và thiết kế khảo sát. Các ô số liệu cụ thể cần được điền từ log chạy thực nghiệm (5 seed $\times$ 3 mức $\epsilon$); không nên đưa số liệu giả vào báo cáo.
+
+\end{document}

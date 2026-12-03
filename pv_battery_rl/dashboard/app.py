@@ -815,11 +815,15 @@ def main() -> None:
     st.sidebar.markdown("---")
     st.sidebar.markdown(
         "**Nguồn dữ liệu**\n\n"
-        "- CU-BEMS (phụ tải 2018–2019)\n"
+        "- CU-BEMS (phụ tải 2018–2019, Bangkok — proxy)\n"
         "- Open-Meteo (bức xạ, nhiệt độ)\n"
-        "- Biểu giá EVN QĐ 4495 / QĐ 648"
+        "- Biểu giá lịch sử QĐ 4495 / QĐ 648\n"
+        "- Biểu giá 2026 QĐ 2892 / QĐ 963 (zero-shot)"
     )
     st.sidebar.caption("Dữ liệu báo cáo: 2018-07-01 → 2019-12-31.")
+    st.sidebar.caption(
+        "CU-BEMS là proxy để kiểm tra transferability, không phải case study đo đạc tại Việt Nam."
+    )
     st.sidebar.markdown("---")
     if st.session_state.get("admin_ok"):
         st.sidebar.success("Quản trị đã đăng nhập")
@@ -1010,8 +1014,27 @@ def main() -> None:
             st.altair_chart(price_chart, width="stretch")
 
         st.info(
-            "Dữ liệu đã qua xử lý: phụ tải CU-BEMS, PV từ Open-Meteo, dự báo load/PV "
-            "và biểu giá EVN theo ngày. `--synthetic` không được dùng cho kết quả báo cáo."
+            "Dữ liệu đã qua xử lý: phụ tải CU-BEMS (Bangkok — proxy), PV từ Open-Meteo, "
+            "dự báo load/PV và biểu giá EVN theo ngày. `--synthetic` không được dùng cho kết quả báo cáo."
+        )
+
+        st.markdown("### Biểu giá 2026 (zero-shot)")
+        st.caption(
+            "QĐ 2892/QĐ-BCT hiệu lực 01/11/2026, kinh doanh khác cấp trung áp trở lên, chưa VAT; "
+            "khung giờ theo QĐ 963/QĐ-BCT hiệu lực 22/04/2026."
+        )
+        tariff_2026 = pd.DataFrame(
+            [
+                ("Bình thường", "2.829", "Các giờ còn lại"),
+                ("Thấp điểm", "1.577", "00:00–06:00"),
+                ("Cao điểm", "4.924", "17:30–22:30, Thứ 2–Thứ 7; Chủ nhật không cao điểm"),
+            ],
+            columns=["Nhóm giá", "Giá (đ/kWh)", "Khung giờ"],
+        )
+        st.dataframe(tariff_2026, hide_index=True, width="stretch")
+        st.caption(
+            "Đây là kịch bản đánh giá zero-shot, không dùng để huấn luyện lại policy. "
+            "Chi phí tuyệt đối tăng khoảng 26,8% so với biểu giá lịch sử."
         )
 
         st.markdown("### Chất lượng dữ liệu toàn bộ")

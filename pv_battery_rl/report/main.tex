@@ -5,12 +5,14 @@
 \usepackage{amsmath,amssymb,amsthm}
 \usepackage{geometry}
 \geometry{margin=2.5cm}
+\setlength{\emergencystretch}{2em}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{hyperref}
 \usepackage{listings}
 \usepackage{xcolor}
 \usepackage{float}
+\usepackage{tikz}
 
 \newtheorem{theorem}{Định lý}[chapter]
 \newtheorem{lemma}[theorem]{Bổ đề}
@@ -19,10 +21,17 @@
 \newtheorem{definition}[theorem]{Định nghĩa}
 
 \lstset{
-  basicstyle=\ttfamily\small,
+  language=Python,
+  basicstyle=\ttfamily\footnotesize,
   breaklines=true,
   frame=single,
-  backgroundcolor=\color{gray!8}
+  backgroundcolor=\color{gray!8},
+  showstringspaces=false,
+  columns=fullflexible,
+  keepspaces=true,
+  keywordstyle=\color{blue!70!black},
+  commentstyle=\color{green!40!black},
+  stringstyle=\color{red!60!black}
 }
 
 \title{
@@ -37,7 +46,7 @@
   3. [Họ và tên SV 3 -- MSSV] \\[0.5em]
   Giảng viên hướng dẫn: TS. Phạm Văn Khánh
 }
-\date{Ngày 02 tháng 12 năm 2026}
+\date{Ngày 03 tháng 12 năm 2026}
 
 \begin{document}
 \maketitle
@@ -47,7 +56,9 @@
 % =====================================================================
 \chapter{Giới thiệu chung}
 \section{Bối cảnh và mục tiêu đề tài}
-Trình bày tổng quan về bài toán tối ưu chính sách đơn điệu trong học tăng cường (TRPO, PPO, A2C, GAE) và ứng dụng thực tiễn vào điều khiển hệ thống pin lưu trữ kết hợp điện mặt trời mái nhà (PV) theo biểu giá điện theo thời gian sử dụng (TOU) tại Việt Nam.
+Bài toán điều độ pin lưu trữ kết hợp điện mặt trời mái nhà (PV) dưới biểu giá theo thời gian sử dụng (TOU) là một bài toán điều khiển liên tục có ràng buộc: quyết định sạc/xả theo giờ vừa phải giảm chi phí điện, vừa hạn chế hao mòn pin và giữ trạng thái sạc (SoC) trong biên an toàn. Báo cáo tập trung vào họ phương pháp tối ưu chính sách có miền tin cậy (TRPO, PPO, Actor--Critic, GAE), cài đặt từ đầu và đối chiếu với các baseline/giải pháp tham chiếu.
+
+Do chưa có bộ phụ tải tòa nhà Việt Nam đủ dài và có consent, thực nghiệm dùng phụ tải CU-BEMS (Bangkok) làm \emph{proxy} và áp biểu giá TOU Việt Nam để kiểm tra khả năng chuyển bối cảnh (transferability). Đây không phải case study đo đạc tại Việt Nam; kết quả không đại diện cho chi phí thực tế của một tòa nhà cụ thể tại Việt Nam.
 
 \section{Phân công công việc và cấu trúc báo cáo}
 \begin{itemize}
@@ -56,78 +67,1614 @@ Trình bày tổng quan về bài toán tối ưu chính sách đơn điệu tro
   \item \textbf{Thành viên 3}: [ĐIỀN PHÂN CÔNG]
 \end{itemize}
 
+Báo cáo gồm bốn phần chính: Phần~A trình bày cài đặt Actor--Critic, GAE, PPO và môi trường Pin--PV--Phụ tải; Phần~B chứng minh các kết quả lý thuyết nền tảng; Phần~C là các bài tập và kiểm chứng số học; Phần~D trình bày ứng dụng điều khiển pin--PV theo TOU, kết quả 5 hạt giống, độ bền và dashboard. Các phụ lục gồm Datasheet, Model Card, khai báo sử dụng công cụ AI tạo sinh và hướng dẫn tái lập.
+
 % =====================================================================
 \chapter{Phần A -- Phát triển phương pháp và cài đặt}
-\section{Actor--Critic lợi thế (A2C) với chính sách Gauss liên tục}
-Trình bày cách tham số hóa chính sách $\pi_\theta(a \mid s) = \mathcal{N}(\mu_\theta(s), \operatorname{diag}(\exp(2 \log \sigma_\theta)))$ hoặc $\log \sigma$ độc lập trạng thái, hàm mất mát Actor và Critic, và chi tiết cài đặt bằng PyTorch/NumPy từ đầu.
 
-\section{Ước lượng lợi thế tổng quát (GAE)}
-Trình bày cài đặt $\hat{A}_t^{\text{GAE}(\gamma,\lambda)} = \sum_{l \ge 0} (\gamma\lambda)^l \delta_{t+l}$ với $\delta_t = r_t + \gamma V(s_{t+1}) - V(s_t)$.
+\section{Tổng quan kiến trúc cài đặt}
 
-\section{Thuật toán PPO (Clipped Surrogate Objective)}
-Trình bày cài đặt $L^{\text{CLIP}}(\theta)$, chuẩn hóa lợi thế theo lô, mất mát hàm giá trị, thưởng entropy, và đối chiếu với PPO, SAC của Stable-Baselines3 trên Gymnasium (`Pendulum-v1`, v.v.).
+Phần A tập trung vào \emph{cài đặt thực tế} các thành phần của Actor--Critic,
+GAE, PPO và môi trường Pin--PV--Phụ tải. Các công thức chỉ được giữ ở mức cần
+thiết để giải thích luồng dữ liệu và từng dòng code.
 
-\section{Môi trường Gymnasium mô phỏng hệ Pin -- PV -- Phụ tải}
-Trình bày thiết kế của \texttt{BatteryPVEnv} trong \texttt{env.py} và động lực học pin trong \texttt{battery.py}:
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Mapping giữa thành phần báo cáo và file mã nguồn.}
+\begin{tabular}{p{2.9cm}p{4.7cm}p{6.8cm}}
+\toprule
+\textbf{Thành phần} & \textbf{File} & \textbf{Chức năng chính} \\
+\midrule
+Actor--Critic & \texttt{src/custom\_ppo.py} &
+MLP, phân phối Gauss, \texttt{log\_std}, \texttt{predict}. \\
+GAE & \texttt{src/custom\_ppo.py} &
+\texttt{\_gae}, xử lý terminal và truncation. \\
+PPO & \texttt{src/custom\_ppo.py} &
+\texttt{learn}, minibatch, clipped loss, value loss, entropy. \\
+Môi trường & \texttt{src/env.py} &
+\texttt{BatteryPVEnv}, observation, action, reward. \\
+Mô hình pin & \texttt{src/battery.py} &
+\texttt{step}, \texttt{step\_cost}. \\
+Huấn luyện & \texttt{scripts/train\_sb3.py} &
+PPO, SAC, custom PPO, seed, lưu model. \\
+Kiểm thử & \texttt{tests/test\_pipeline.py} &
+Kiểm tra ràng buộc, LP, reward, GAE, log-prob. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Actor--Critic với chính sách Gauss liên tục}
+
+\subsection{Mục tiêu cài đặt}
+Cài đặt một mạng Actor--Critic dùng chung thân MLP:
 \begin{itemize}
-  \item Không gian trạng thái $s_t \in \mathbb{R}^{7 + 2H}$ ($H=6$ giờ dự báo).
-  \item Không gian hành động liên tục $a_t \in [-1, 1] \mapsto p_{\text{cmd}} = a_t P_{\max}$.
-  \item Cắt hành động theo ràng buộc công suất $P_{\max}$ và trạng thái sạc $[s_{\min}, s_{\max}]$.
-  \item Hàm thưởng định hình thế năng $r_t = -(\text{cost}_t - v_{\text{term}}(s_{t+1} - s_t))/r_{\text{scale}}$ và kiểm chứng tương đương chi phí hiệu chỉnh với nghiệm LP.
+\item Actor dự đoán trung bình $\mu_\theta(s)$ của phân phối Gauss.
+\item Phương sai được tham số hóa bằng vector $\log\sigma_\theta$ độc lập trạng thái.
+\item Critic dự đoán giá trị $V_\theta(s)$.
+\end{itemize}
+
+\subsection{File và hàm liên quan}
+\begin{itemize}
+\item \texttt{src/custom\_ppo.py}: \texttt{\_mlp}, \texttt{\_ortho\_init},\\
+\texttt{GaussianActorCritic}, \texttt{predict}.
+\item Module \texttt{torch.distributions} cung cấp lớp\\
+\texttt{Normal}, dùng để lấy \texttt{log\_prob} và \texttt{entropy}.
+\end{itemize}
+
+\subsection{Công thức tương ứng}
+Chính sách Gauss:
+\begin{equation}
+\pi_\theta(a\mid s)
+=
+\mathcal{N}\left(\mu_\theta(s),\operatorname{diag}(\exp(2\log\sigma_\theta))\right).
+\end{equation}
+Khi lấy mẫu:
+\begin{equation}
+a_t=\mu_\theta(s_t)+\sigma_\theta\odot\epsilon_t,
+\qquad
+\epsilon_t\sim\mathcal{N}(0,I).
+\end{equation}
+Log-xác suất:
+\begin{equation}
+\log\pi_\theta(a\mid s)
+=
+\sum_{j=1}^{d}
+\left[
+-\frac12\log(2\pi)
+-\log\sigma_j
+-\frac{(a_j-\mu_j)^2}{2\sigma_j^2}
+\right].
+\end{equation}
+Entropy của Gauss chéo:
+\begin{equation}
+\mathcal{H}\left[\pi_\theta(\cdot\mid s)\right]
+=
+\frac12\sum_{j=1}^{d}\log\left(2\pi e\,\sigma_j^2\right).
+\end{equation}
+
+\subsection{Cài đặt mạng MLP}
+\begin{lstlisting}
+def _mlp(in_dim, out_dim, hidden=(64, 64)):
+    layers, d = [], in_dim
+    for h in hidden:
+        layers += [nn.Linear(d, h), nn.Tanh()]
+        d = h
+    layers.append(nn.Linear(d, out_dim))
+    return nn.Sequential(*layers)
+\end{lstlisting}
+Mạng dùng hai lớp ẩn 64--64, hàm kích hoạt $\tanh$, đầu ra tuyến tính.
+
+\subsection{Khởi tạo trực giao}
+\begin{lstlisting}
+def _ortho_init(net, output_layers):
+    for m in net.modules():
+        if isinstance(m, nn.Linear):
+            gain = 1.0 if m in output_layers else np.sqrt(2.0)
+            nn.init.orthogonal_(m.weight, gain=gain)
+            nn.init.zeros_(m.bias)
+\end{lstlisting}
+Lớp ẩn dùng gain $\sqrt{2}$; lớp đầu ra của Actor và Critic dùng gain $1.0$.
+Cách này giúp khởi tạo ổn định hơn so với khởi tạo ngẫu nhiên đều.
+
+\subsection{Actor--Critic}
+\begin{lstlisting}
+class GaussianActorCritic(nn.Module):
+    def __init__(self, obs_dim, act_dim, log_std_init=-0.5):
+        super().__init__()
+        self.actor_mean = _mlp(obs_dim, act_dim)
+        self.log_std = nn.Parameter(torch.full((act_dim,), log_std_init))
+        self.critic = _mlp(obs_dim, 1)
+        nn.init.constant_(self.log_std, log_std_init)
+        _ortho_init(self, {self.actor_mean[-1], self.critic[-1]})
+
+    def dist(self, obs):
+        return Normal(self.actor_mean(obs), self.log_std.exp().clamp(min=1e-4))
+\end{lstlisting}
+
+\paragraph{Giải thích các tensor.}
+\begin{itemize}
+\item \texttt{obs}: tensor kích thước \texttt{(batch, obs\_dim)}.
+\item \texttt{actor\_mean(obs)}: tensor \texttt{(batch, act\_dim)}.
+\item \texttt{log\_std}: vector \texttt{(act\_dim,)}.
+\item \texttt{dist(obs)}: phân phối \texttt{Normal} với mean và std theo từng chiều.
+\item \texttt{clamp(min=1e-4)}: tránh phương sai bằng $0$ gây \texttt{NaN}.
+\end{itemize}
+
+\subsection{Hàm suy luận}
+\begin{lstlisting}
+def predict(self, obs, deterministic=False):
+    with torch.no_grad():
+        d = self.net.dist(self._obs_t(obs).unsqueeze(0))
+        mean = d.mean.squeeze(0)
+        a = mean if deterministic else d.sample().squeeze(0)
+        a = a.clamp(-self.act_limit, self.act_limit)
+    return a.cpu().numpy(), None
+\end{lstlisting}
+Khi đánh giá dùng \texttt{deterministic=True} để lấy trung bình $\mu_\theta(s)$,
+không lấy mẫu ngẫu nhiên.
+
+\subsection{Hàm mất mát}
+Actor loss:
+\begin{equation}
+\mathcal{L}_{\text{actor}}
+=
+-\mathbb{E}\left[\log\pi_\theta(a_t\mid s_t)\hat A_t\right]
+-\beta\,\mathcal{H}\left[\pi_\theta(\cdot\mid s_t)\right].
+\end{equation}
+Critic loss:
+\begin{equation}
+\mathcal{L}_{\text{critic}}
+=
+\frac12\mathbb{E}\left[\left(V_\theta(s_t)-\hat R_t\right)^2\right].
+\end{equation}
+Tổng loss:
+\begin{equation}
+\mathcal{L}
+=
+\mathcal{L}_{\text{actor}}
++
+c_v\mathcal{L}_{\text{critic}}.
+\end{equation}
+Trong code, \texttt{vf\_coef} $=0.5$ và \texttt{ent\_coef} $=0.0$ cho cấu hình PPO.
+
+% =====================================================================
+\section{Ước lượng lợi thế tổng quát (GAE)}
+
+\subsection{Mục tiêu cài đặt}
+Tính $\hat A_t$ và return mục tiêu $\hat R_t=\hat A_t+V(s_t)$ từ rollout,
+có xử lý đúng hai trường hợp:
+\begin{itemize}
+\item \textbf{terminal}: episode kết thúc thật, không bootstrap.
+\item \textbf{truncation}: episode bị cắt do hết độ dài, vẫn bootstrap bằng
+$V(s_T)$.
+\end{itemize}
+
+\subsection{Công thức}
+TD residual:
+\begin{equation}
+\delta_t=r_t+\gamma V(s_{t+1})-V(s_t).
+\end{equation}
+GAE:
+\begin{equation}
+\hat A_t
+=
+\delta_t+\gamma\lambda\hat A_{t+1},
+\qquad
+\hat A_{T}=\delta_T.
+\end{equation}
+Khai triển:
+\begin{equation}
+\hat A_t
+=
+\sum_{l=0}^{T-t-1}(\gamma\lambda)^l\delta_{t+l}.
+\end{equation}
+
+\subsection{Cài đặt}
+\begin{lstlisting}
+def _gae(self, rew, done, val, last_v):
+    n = len(rew)
+    adv = np.zeros(n, dtype=np.float32)
+    gae = 0.0
+    for t in reversed(range(n)):
+        next_v = val[t + 1] if t + 1 < n else last_v
+        nonterminal = 1.0 - done[t]
+        delta = rew[t] + self.gamma * next_v * nonterminal - val[t]
+        gae = delta + self.gamma * self.gae_lambda * nonterminal * gae
+        adv[t] = gae
+    return adv, adv + val
+\end{lstlisting}
+
+\paragraph{Giải thích từng bước.}
+\begin{enumerate}
+\item Duyệt ngược từ bước cuối về đầu.
+\item \texttt{next\_v} là $V(s_{t+1})$; nếu là bước cuối thì dùng \texttt{last\_v}.
+\item \texttt{nonterminal = 1 - done[t]}. Với terminal, \texttt{done=1} nên
+$V(s_{t+1})$ bị nhân bởi $0$.
+\item Với truncation, \texttt{done=0}, nên vẫn dùng \texttt{last\_v} để bootstrap.
+\item \texttt{gae} được cập nhật đệ quy theo $\delta_t+\gamma\lambda\hat A_{t+1}$.
+\item Return mục tiêu là $\hat R_t=\hat A_t+V(s_t)$.
+\end{enumerate}
+
+\subsection{Điểm quan trọng: terminal và truncation}
+Trong \texttt{BatteryPVEnv.step}, môi trường luôn trả về
+\texttt{terminated=False}. Khi hết episode, cờ \texttt{truncated=True}
+được bật:
+\begin{lstlisting}
+truncated = self.t >= self.t0 + self.len or self.t >= self.n
+return self._obs(), float(reward), False, bool(truncated), info
+\end{lstlisting}
+Vì bài toán là finite horizon, không có trạng thái terminal thật. Do đó GAE
+phải bootstrap tại biên episode; nếu đánh dấu truncation là terminal, advantage
+sẽ bị chệch.
+
+\subsection{Kiểm thử}
+Test \texttt{OK 7} trong \texttt{tests/test\_pipeline.py} kiểm tra:
+\begin{itemize}
+\item truncation với $\gamma=1,\lambda=1$ cho $\hat A=[7,6]$;
+\item terminal cho $\hat A=[2,1]$.
 \end{itemize}
 
 % =====================================================================
+\section{Thuật toán PPO (Clipped Surrogate Objective)}
+
+\subsection{Mục tiêu cài đặt}
+Cài đặt PPO cho không gian hành động liên tục, gồm:
+\begin{itemize}
+\item thu thập rollout theo batch $n_{\text{steps}}$;
+\item tính GAE;
+\item chuẩn hóa advantage theo minibatch;
+\item tối ưu clipped surrogate + value loss + entropy;
+\item cắt gradient theo norm.
+\end{itemize}
+
+\subsection{Công thức}
+Tỷ lệ quan trọng:
+\begin{equation}
+\rho_t(\theta)
+=
+\frac{\pi_\theta(a_t\mid s_t)}
+{\pi_{\theta_{\text{old}}}(a_t\mid s_t)}
+=
+\exp\left(
+\log\pi_\theta(a_t\mid s_t)
+-
+\log\pi_{\theta_{\text{old}}}(a_t\mid s_t)
+\right).
+\end{equation}
+Clipped surrogate:
+\begin{equation}
+L^{\text{CLIP}}(\theta)
+=
+\mathbb{E}_t\left[
+\min\left(
+\rho_t(\theta)\hat A_t,\;
+\operatorname{clip}(\rho_t(\theta),1-\epsilon,1+\epsilon)\hat A_t
+\right)
+\right].
+\end{equation}
+Loss tổng:
+\begin{equation}
+\mathcal{L}
+=
+-\mathbb{E}_t\left[
+\min\left(
+\rho_t\hat A_t,\;
+\operatorname{clip}(\rho_t,1-\epsilon,1+\epsilon)\hat A_t
+\right)
+\right]
++
+c_v\mathbb{E}_t\left[(V_\theta(s_t)-\hat R_t)^2\right]
+-
+c_e\mathbb{E}_t\left[\mathcal{H}[\pi_\theta(\cdot\mid s_t)]\right].
+\end{equation}
+
+\subsection{Cài đặt vòng cập nhật}
+\begin{lstlisting}
+for _ in range(self.n_epochs):
+    idx = np.random.permutation(self.n_steps)
+    for start in range(0, self.n_steps, self.batch_size):
+        b = idx[start:start + self.batch_size]
+        ob_t = torch.as_tensor(ob[b], device=self.device)
+        ac_t = torch.as_tensor(ac[b], device=self.device)
+        old_lp = torch.as_tensor(lp[b], device=self.device)
+        adv_t = torch.as_tensor(adv[b], device=self.device)
+        ret_t = torch.as_tensor(ret_norm[b], device=self.device)
+
+        adv_t = (adv_t - adv_t.mean()) / (adv_t.std() + 1e-8)
+        d = self.net.dist(ob_t)
+        new_lp = d.log_prob(ac_t).sum(-1)
+        ratio = (new_lp - old_lp).exp()
+
+        surr = torch.min(
+            ratio * adv_t,
+            ratio.clamp(1 - self.clip_range, 1 + self.clip_range) * adv_t,
+        )
+        v_pred = self.net.critic(ob_t).squeeze(-1)
+
+        loss = (
+            -surr.mean()
+            + self.vf_coef * (v_pred - ret_t).pow(2).mean()
+            - self.ent_coef * d.entropy().sum(-1).mean()
+        )
+        self.optim.zero_grad()
+        loss.backward()
+        nn.utils.clip_grad_norm_(self.net.parameters(), self.max_grad_norm)
+        self.optim.step()
+\end{lstlisting}
+
+\paragraph{Giải thích các bước.}
+\begin{enumerate}
+\item \texttt{adv\_t} được chuẩn hóa theo mean/std trong từng minibatch.
+\item \texttt{new\_lp} là log-prob của action đã lưu trong rollout.
+\item \texttt{ratio} là $\rho_t$; khởi đầu phải bằng $1$ nếu log-prob khớp.
+\item \texttt{surr} là clipped surrogate; \texttt{ratio.clamp} cắt về
+$[1-\epsilon,1+\epsilon]$.
+\item \texttt{v\_pred} là giá trị Critic; target là \texttt{ret\_norm}.
+\item \texttt{loss} gồm clipped surrogate, value loss và entropy bonus.
+\item \texttt{clip\_grad\_norm\_} giới hạn norm gradient ở $0.5$.
+\end{enumerate}
+
+\subsection{Chuẩn hóa value target}
+Code dùng thống kê chạy của return để chuẩn hóa target Critic:
+\begin{lstlisting}
+self.ret_mean, self.ret_std, self.ret_count = 0.0, 1.0, 0
+...
+ret_norm = (ret - self.ret_mean) / self.ret_std
+\end{lstlisting}
+Critic học trên thước chuẩn hóa, còn khi tính advantage thì đổi ngược về
+thước reward thật:
+\begin{lstlisting}
+def _value(self, obs_t):
+    return self.net.critic(obs_t).squeeze(-1) * self.ret_std + self.ret_mean
+\end{lstlisting}
+Cách này giúp Critic ổn định khi độ lớn reward thay đổi giữa các môi trường.
+
+\subsection{Lỗi đã sửa: log-prob phải tính từ action đã clip}
+Trong \texttt{\_collect}, action được lấy mẫu rồi clip trước khi đưa vào môi trường:
+\begin{lstlisting}
+a = d.sample().squeeze(0)
+a_clip = a.clamp(-self.act_limit, self.act_limit)
+logp = d.log_prob(a_clip).sum(-1)  # log-prob of the executed action
+v = self._value(ot)
+\end{lstlisting}
+Nếu tính \texttt{logp} từ action thô $a$ nhưng môi trường nhận \texttt{a\_clip},
+thì $\rho_t$ ở bước cập nhật sẽ không còn bằng $1$ tại thời điểm bắt đầu, làm
+PPO lệch. Test \texttt{OK 6} kiểm tra điều này.
+
+\subsection{Hyperparameter}
+\begin{table}[H]
+\centering
+\caption{Hyperparameter của custom PPO.}
+\begin{tabular}{ll}
+\toprule
+\textbf{Tham số} & \textbf{Giá trị} \\
+\midrule
+\texttt{gamma} & $0.99$ \\
+\texttt{gae\_lambda} & $0.95$ \\
+\texttt{clip\_range} & $0.2$ \\
+\texttt{ent\_coef} & $0.0$ \\
+\texttt{vf\_coef} & $0.5$ \\
+\texttt{learning\_rate} & $3\times10^{-4}$ \\
+\texttt{max\_grad\_norm} & $0.5$ \\
+\texttt{n\_steps} & $2048$ \\
+\texttt{batch\_size} & $256$ \\
+\texttt{n\_epochs} & $10$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{So sánh với Stable-Baselines3}
+\begin{itemize}
+\item \textbf{PPO/SB3}:\\
+\texttt{MlpPolicy}, \texttt{n\_steps=2048}, \texttt{batch\_size=256},\\
+\texttt{n\_epochs=10}, \texttt{gamma=0.99}, \texttt{gae\_lambda=0.95};\\
+\texttt{clip\_range} và \texttt{ent\_coef} lấy từ
+\texttt{results/best\_configs.json}.
+\item \textbf{SAC/SB3}:\\
+\texttt{buffer\_size=200\_000}, \texttt{batch\_size=256},\\
+\texttt{gamma=0.99}, \texttt{gradient\_steps=1};\\
+\texttt{learning\_rate} và \texttt{train\_freq} lấy từ cấu hình tune.
+\item Cả hai dùng 5 seed; custom/PPO chạy 300k bước,\\
+SAC chạy 150k bước.
+\end{itemize}
+
+% =====================================================================
+\section{Môi trường Gymnasium mô phỏng hệ Pin--PV--Phụ tải}
+
+\subsection{Mục tiêu cài đặt}
+Xây dựng môi trường \texttt{BatteryPVEnv} tuân theo Gymnasium API:
+\begin{itemize}
+\item \texttt{reset()} trả \texttt{(obs, info)};
+\item \texttt{step(action)} trả \texttt{(obs, reward, terminated, truncated, info)};
+\item observation và action có kiểu \texttt{float32}.
+\end{itemize}
+
+\subsection{Không gian trạng thái}
+Với $H=6$, observation có $7+2H=19$ chiều:
+\begin{table}[H]
+\centering
+\caption{Thành phần observation của \texttt{BatteryPVEnv}.}
+\begin{tabular}{lll}
+\toprule
+\textbf{Thành phần} & \textbf{Số chiều} & \textbf{Chuẩn hóa} \\
+\midrule
+SoC hiện tại & 1 & $(s-s_{\min})/(s_{\max}-s_{\min})$ \\
+Giờ (sin) & 1 & $\sin(2\pi h/24)$ \\
+Giờ (cos) & 1 & $\cos(2\pi h/24)$ \\
+Cuối tuần & 1 & $0/1$ \\
+Giá điện hiện tại & 1 & $\pi_t/\max(\pi)$ \\
+Phụ tải hiện tại & 1 & $\ell_t/\max(\ell)$ \\
+PV hiện tại & 1 & $pv_t/\max(pv)$ \\
+\texttt{load\_hat} & 6 & $\hat\ell_{t+k}/\max(\ell)$ \\
+\texttt{pv\_hat} & 6 & $\widehat{pv}_{t+k}/\max(pv)$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{lstlisting}
+def _obs(self):
+    t, b = self.t, self.b
+    k = np.minimum(self.t + 1 + np.arange(self.H), self.n - 1)
+    o = [
+        (self.s - b.smin) / (b.smax - b.smin),
+        np.sin(2 * np.pi * self.hour[t] / 24),
+        np.cos(2 * np.pi * self.hour[t] / 24),
+        self.weekend[t],
+        self.price[t] / self.prs,
+        self.load[t] / self.ls,
+        self.pv[t] / self.ps,
+    ]
+    return np.concatenate(
+        [o, self.load_hat[k] / self.ls, self.pv_hat[k] / self.ps]
+    ).astype(np.float32)
+\end{lstlisting}
+Chỉ số \texttt{k} lấy $H$ giờ kế tiếp và clamp ở cuối chuỗi để không vượt mảng.
+
+\subsection{Không gian hành động}
+\begin{equation}
+a_t\in[-1,1]
+\quad\longmapsto\quad
+p_t=a_tP_{\max}.
+\end{equation}
+Trong code:
+\begin{lstlisting}
+self.action_space = spaces.Box(-1.0, 1.0, shape=(1,), dtype=np.float32)
+\end{lstlisting}
+Sau đó \texttt{battery.step} cắt $p_t$ theo công suất và SoC.
+
+\subsection{Động lực pin}
+\begin{lstlisting}
+def step(s, p_cmd, b):
+    p = float(np.clip(p_cmd, -b.P, b.P))
+    if p > 0:
+        p = min(p, (b.smax - s) / (b.eta_c * b.dt))
+        s2 = s + b.eta_c * p * b.dt
+    else:
+        p = max(p, -(s - b.smin) * b.eta_d / b.dt)
+        s2 = s + p * b.dt / b.eta_d
+    return p, s2
+\end{lstlisting}
+Công thức tương ứng:
+\begin{align}
+s_{t+1} &= s_t+\eta_c p_t\Delta t, && p_t>0,\\
+s_{t+1} &= s_t+\frac{p_t\Delta t}{\eta_d}, && p_t<0.
+\end{align}
+
+\subsection{Chi phí và reward}
+\begin{lstlisting}
+def step_cost(p, load, pv, price, sell, b):
+    net = load - pv + p
+    imp, exp = max(net, 0.0), max(-net, 0.0)
+    return (price * imp - sell * exp + b.kappa * abs(p)) * b.dt, imp, exp
+\end{lstlisting}
+Công thức:
+\begin{equation}
+\text{cost}_t
+=
+\left(
+\pi_t g_t-\pi_t^{\text{sell}}e_t+\kappa|p_t|
+\right)\Delta t,
+\end{equation}
+với
+\begin{equation}
+g_t=\max(\ell_t-pv_t+p_t,0),
+\qquad
+e_t=\max(-(\ell_t-pv_t+p_t),0).
+\end{equation}
+Reward:
+\begin{equation}
+r_t
+=
+-\frac{\text{cost}_t-v_{\text{term}}(s_{t+1}-s_t)}{r_{\text{scale}}}.
+\end{equation}
+Trong code:
+\begin{lstlisting}
+reward = -(cost - self.v_term * (s2 - self.s)) / self.rscale
+\end{lstlisting}
+Với \texttt{v\_term} là giá trị năng lượng cuối kỳ và \texttt{r\_scale} là hệ số
+chuẩn hóa reward.
+
+\subsection{Reset và truncation}
+\begin{lstlisting}
+def reset(self, *, seed=None, options=None):
+    ...
+    self.len = int(options.get("length", self.ep_len))
+    self.len = min(self.len, self.n)
+    if "start" in options:
+        self.t0 = int(options["start"])
+    else:
+        self.t0 = int(self._rng.integers(0, self.n - self.len + 1))
+    self.t = self.t0
+    self.s = self.b.s0 if "s0" not in options else float(options["s0"])
+    self.s_init = self.s
+    return self._obs(), {}
+\end{lstlisting}
+Mỗi episode dài 168 giờ, bắt đầu ngẫu nhiên trên tập dữ liệu. Khi hết episode,
+môi trường trả \texttt{truncated=True}, không phải \texttt{terminated=True}.
+
+\subsection{Tham số hệ thống}
+\begin{table}[H]
+\centering
+\caption{Tham số pin và môi trường.}
+\begin{tabular}{ll}
+\toprule
+\textbf{Tham số} & \textbf{Giá trị} \\
+\midrule
+Dung lượng $E$ & $300$ kWh \\
+Công suất $P_{\max}$ & $100$ kW \\
+Hiệu suất sạc/xả $\eta_c,\eta_d$ & $0.95$ \\
+SoC min/max & $30/270$ kWh \\
+SoC ban đầu $s_0$ & $150$ kWh \\
+Hao mòn $\kappa$ & $500$ đ/kWh \\
+Bước thời gian $\Delta t$ & $1$ giờ \\
+Độ dài episode & $168$ giờ \\
+Số giờ dự báo $H$ & $6$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Kiểm thử và tái lập}
+
+\subsection{Kiểm thử}
+Chạy:
+\begin{lstlisting}[language=bash]
+python tests/test_pipeline.py
+\end{lstlisting}
+Các test chính:
+\begin{table}[H]
+\centering
+\caption{Ý nghĩa các test trong \texttt{tests/test\_pipeline.py}.}
+\begin{tabular}{cl}
+\toprule
+\textbf{Test} & \textbf{Nội dung} \\
+\midrule
+OK 0 & Biểu giá QĐ 4495 chuyển sang QĐ 648 từ 20/03/2019. \\
+OK 1 & Ràng buộc SoC và công suất sau 500 bước ngẫu nhiên. \\
+OK 2 & LP oracle là cận dưới của mọi phương pháp. \\
+OK 3 & Môi trường khớp LP về chi phí. \\
+OK 4 & Tổng reward bằng $-$chi phí hiệu chỉnh. \\
+OK 5 & Gymnasium \texttt{check\_env}. \\
+OK 6 & Custom PPO log-prob tính từ action đã clip. \\
+OK 7 & GAE bootstrap đúng tại truncation, dừng tại terminal. \\
+OK 8 & Dữ liệu liên tục, \texttt{load\_hat} không look-ahead. \\
+OK 9 & Residual bằng 0 trùng khít rule. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Lệnh huấn luyện}
+\begin{lstlisting}[language=bash]
+python scripts/train_sb3.py --algo custom_ppo --steps 300000 --seeds 5
+python scripts/train_sb3.py --algo ppo        --steps 300000 --seeds 5
+python scripts/train_sb3.py --algo sac        --steps 150000 --seeds 5
+\end{lstlisting}
+Kết quả được lưu:
+\begin{itemize}
+\item model: \texttt{results/models/};
+\item monitor: \texttt{results/monitors/};
+\item metrics: \texttt{results/<algo>\_metrics.csv}.
+\end{itemize}
+
+\subsection{Điểm cần lưu ý khi đọc kết quả}
+\begin{itemize}
+\item PPO/SAC dùng số bước tương tác khác nhau; số gradient update cũng khác.
+\item Custom PPO cập nhật theo batch 2048 bước; SAC cập nhật mỗi bước.
+\item So sánh công bằng nên đọc kèm ngân sách và số gradient, không chỉ số bước.
+\item Các seed yếu của PPO/custom PPO có thể rơi vào nghiệm biên SoC; cần xem
+thêm chẩn đoán hành vi thay vì chỉ nhìn trung bình.
+\end{itemize}
+
 \chapter{Phần B -- Chứng minh lý thuyết}
+
 \section{Bổ đề sai khác hiệu năng (Performance Difference Lemma)}
-Chứng minh:
-\[
-  J(\pi') - J(\pi) = \frac{1}{1-\gamma} \mathbb{E}_{s \sim d^{\pi'}} \mathbb{E}_{a \sim \pi'(\cdot \mid s)} \left[ A^\pi(s,a) \right].
-\]
-% [TRÌNH BÀY CHỨNG MINH CHI TIẾT]
 
+\paragraph{Công thức xuất phát: Bellman expectation.}
+Đặt
+\begin{align}
+J(\pi)
+&= \mathbb{E}_{\tau\sim\pi}\left[\sum_{t=0}^{\infty}\gamma^t r_t\right],\\
+V^\pi(s)
+&= \mathbb{E}_{\pi}\left[\sum_{t=0}^{\infty}\gamma^t r_t
+\;\middle|\; s_0=s\right],\\
+Q^\pi(s,a)
+&= r(s,a)+\gamma\,\mathbb{E}_{s'\sim P(\cdot\mid s,a)}
+\left[V^\pi(s')\right],\\
+A^\pi(s,a)
+&= Q^\pi(s,a)-V^\pi(s),\\
+d^\pi(s)
+&= (1-\gamma)\sum_{t=0}^{\infty}\gamma^t
+\Pr(s_t=s\mid\pi).
+\end{align}
+Trong đó $d^\pi$ là \emph{phân phối trạng thái chiết khấu} của chính sách $\pi$.
+
+\paragraph{Công thức cần chứng minh: Performance Difference Lemma.}
+\begin{lemma}[Performance Difference Lemma]
+Với mọi chính sách $\pi,\pi'$ và $\gamma\in[0,1)$,
+\begin{equation}
+J(\pi')-J(\pi)
+=
+\frac{1}{1-\gamma}
+\mathbb{E}_{s\sim d^{\pi'}}
+\mathbb{E}_{a\sim\pi'(\cdot\mid s)}
+\left[A^\pi(s,a)\right].
+\label{eq:pdl}
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+\textbf{Bước 1: khai triển advantage theo Bellman.}
+Từ định nghĩa,
+\begin{equation}
+A^\pi(s_t,a_t)
+=
+r_t+\gamma V^\pi(s_{t+1})-V^\pi(s_t).
+\end{equation}
+
+Lấy kỳ vọng theo $a_t\sim\pi'(\cdot\mid s_t)$ và $s_{t+1}\sim P(\cdot\mid s_t,a_t)$:
+\begin{equation}
+\mathbb{E}_{\pi'}\left[A^\pi(s_t,a_t)\mid s_t\right]
+=
+\mathbb{E}_{\pi'}\left[r_t+\gamma V^\pi(s_{t+1})-V^\pi(s_t)\mid s_t\right].
+\end{equation}
+
+\textbf{Bước 2: nhân với $\gamma^t$ và lấy tổng telescoping.}
+Nhân hai vế với $\gamma^t$ rồi cộng từ $t=0$ đến $T-1$:
+\begin{align}
+\sum_{t=0}^{T-1}\gamma^t
+\mathbb{E}_{\pi'}\left[A^\pi(s_t,a_t)\right]
+&=
+\mathbb{E}_{\pi'}\left[\sum_{t=0}^{T-1}\gamma^t r_t\right]
++
+\sum_{t=0}^{T-1}\gamma^t
+\left(\gamma V^\pi(s_{t+1})-V^\pi(s_t)\right)\\
+&=
+\mathbb{E}_{\pi'}\left[\sum_{t=0}^{T-1}\gamma^t r_t\right]
++
+\gamma^T\mathbb{E}_{\pi'}\left[V^\pi(s_T)\right]
+-
+\mathbb{E}\left[V^\pi(s_0)\right].
+\end{align}
+Số hạng cuối là tổng telescoping:
+\begin{equation}
+\sum_{t=0}^{T-1}\gamma^t
+\left(\gamma V^\pi(s_{t+1})-V^\pi(s_t)\right)
+=
+\gamma^T V^\pi(s_T)-V^\pi(s_0).
+\end{equation}
+
+\textbf{Bước 3: cho $T\to\infty$.}
+Vì $V^\pi$ bị chặn và $\gamma^T\to0$,
+\begin{equation}
+\mathbb{E}_{\tau\sim\pi'}
+\left[\sum_{t=0}^{\infty}\gamma^t A^\pi(s_t,a_t)\right]
+=
+J(\pi')-J(\pi).
+\end{equation}
+
+\textbf{Bước 4: đổi sang phân phối trạng thái chiết khấu.}
+Vì
+\begin{equation}
+d^{\pi'}(s)
+=
+(1-\gamma)\sum_{t=0}^{\infty}\gamma^t
+\Pr(s_t=s\mid\pi'),
+\end{equation}
+nên
+\begin{align}
+\mathbb{E}_{\tau\sim\pi'}
+\left[\sum_{t=0}^{\infty}\gamma^t A^\pi(s_t,a_t)\right]
+&=
+\sum_{t=0}^{\infty}\gamma^t
+\sum_s \Pr(s_t=s\mid\pi')
+\mathbb{E}_{a\sim\pi'}\left[A^\pi(s,a)\right]\\
+&=
+\frac{1}{1-\gamma}
+\sum_s d^{\pi'}(s)
+\mathbb{E}_{a\sim\pi'}\left[A^\pi(s,a)\right]\\
+&=
+\frac{1}{1-\gamma}
+\mathbb{E}_{s\sim d^{\pi'}}
+\mathbb{E}_{a\sim\pi'}\left[A^\pi(s,a)\right].
+\end{align}
+Kết hợp với Bước 3, ta được~\eqref{eq:pdl}.
+\end{proof}
+
+% =====================================================================
 \section{Cận cải thiện đơn điệu của TRPO (Nâng cao)}
-Chứng minh:
-\[
-  J(\pi') \ge L_\pi(\pi') - \frac{4\epsilon \gamma}{(1-\gamma)^2} \alpha^2, \quad
-  \alpha = \max_s d_{\text{TV}}(\pi(\cdot \mid s), \pi'(\cdot \mid s)), \quad
-  \epsilon = \max_{s,a} |A^\pi(s,a)|.
-\]
-% [TRÌNH BÀY CHỨNG MINH CHI TIẾT]
 
+\paragraph{Công thức xuất phát: surrogate $L_\pi(\pi')$.}
+Đặt
+\begin{equation}
+L_\pi(\pi')
+=
+J(\pi)
++
+\frac{1}{1-\gamma}
+\mathbb{E}_{s\sim d^\pi}
+\mathbb{E}_{a\sim\pi'(\cdot\mid s)}
+\left[A^\pi(s,a)\right].
+\end{equation}
+
+\paragraph{Công thức cần chứng minh: cận TRPO.}
+\begin{theorem}[Cận cải thiện TRPO]
+Với
+\begin{equation}
+\alpha=\max_s d_{\mathrm{TV}}
+\left(\pi(\cdot\mid s),\pi'(\cdot\mid s)\right),
+\qquad
+\epsilon=\max_{s,a}|A^\pi(s,a)|,
+\end{equation}
+ta có
+\begin{equation}
+J(\pi')
+\ge
+L_\pi(\pi')
+-
+\frac{4\epsilon\gamma}{(1-\gamma)^2}\alpha^2.
+\label{eq:trpo-bound}
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+\textbf{Bước 1: trừ hai biểu thức.}
+Từ PDL,
+\begin{align}
+J(\pi')-L_\pi(\pi')
+&=
+\frac{1}{1-\gamma}
+\mathbb{E}_{s\sim d^{\pi'}}
+\mathbb{E}_{a\sim\pi'}\left[A^\pi(s,a)\right]
+-
+\frac{1}{1-\gamma}
+\mathbb{E}_{s\sim d^\pi}
+\mathbb{E}_{a\sim\pi'}\left[A^\pi(s,a)\right]\\
+&=
+\frac{1}{1-\gamma}
+\mathbb{E}_{s}\left[
+\left(d^{\pi'}(s)-d^\pi(s)\right)
+\mathbb{E}_{a\sim\pi'}\left[A^\pi(s,a)\right]
+\right].
+\end{align}
+
+\textbf{Bước 2: chặn sai khác advantage bằng TV.}
+Với mỗi $s$,
+\begin{equation}
+\left|
+\mathbb{E}_{a\sim\pi'}A^\pi(s,a)
+-
+\mathbb{E}_{a\sim\pi}A^\pi(s,a)
+\right|
+\le
+2\alpha\epsilon.
+\end{equation}
+Mà $\mathbb{E}_{a\sim\pi}A^\pi(s,a)=0$, nên
+\begin{equation}
+\left|
+\mathbb{E}_{a\sim\pi'}A^\pi(s,a)
+\right|
+\le
+2\alpha\epsilon.
+\end{equation}
+
+\textbf{Bước 3: chặn sai khác phân phối trạng thái.}
+Dùng bất đẳng thức coupling cho hai transition kernel:
+\begin{equation}
+\left\|d^{\pi'}-d^\pi\right\|_1
+\le
+\frac{2\gamma\alpha}{1-\gamma+\gamma\alpha}
+\le
+\frac{2\gamma\alpha}{1-\gamma}.
+\label{eq:state-tv}
+\end{equation}
+Thật vậy, sau $t$ bước, xác suất hai quỹ đạo còn khác nhau bị chặn bởi
+$1-(1-\alpha)^t$, nên
+\begin{align}
+\left\|d^{\pi'}-d^\pi\right\|_1
+&\le
+(1-\gamma)\sum_{t=0}^{\infty}\gamma^t
+\cdot 2\left(1-(1-\alpha)^t\right)\\
+&=
+2\left[
+1-\frac{1-\gamma}{1-\gamma(1-\alpha)}
+\right]\\
+&=
+\frac{2\gamma\alpha}{1-\gamma+\gamma\alpha}.
+\end{align}
+
+\textbf{Bước 4: ghép các cận.}
+Từ Bước 1--3,
+\begin{align}
+\left|J(\pi')-L_\pi(\pi')\right|
+&\le
+\frac{1}{1-\gamma}
+\left\|d^{\pi'}-d^\pi\right\|_1
+\cdot
+2\alpha\epsilon\\
+&\le
+\frac{1}{1-\gamma}
+\cdot
+\frac{2\gamma\alpha}{1-\gamma}
+\cdot
+2\alpha\epsilon\\
+&=
+\frac{4\epsilon\gamma}{(1-\gamma)^2}\alpha^2.
+\end{align}
+Do đó
+\begin{equation}
+J(\pi')
+\ge
+L_\pi(\pi')
+-
+\frac{4\epsilon\gamma}{(1-\gamma)^2}\alpha^2.
+\end{equation}
+\end{proof}
+
+% =====================================================================
 \section{Tính chất của GAE}
-Chứng minh $\hat{A}_t$ cho $\text{TD}(0)$ khi $\lambda=0$, lợi thế Monte Carlo trừ đường cơ sở khi $\lambda=1$, và không chệch với mọi $\lambda \in [0,1]$ khi $V = V^\pi$.
-% [TRÌNH BÀY CHỨNG MINH CHI TIẾT]
 
+\paragraph{Công thức xuất phát: TD residual và GAE.}
+Đặt
+\begin{equation}
+\delta_t
+=
+r_t+\gamma V(s_{t+1})-V(s_t),
+\end{equation}
+\begin{equation}
+\hat A_t^{\mathrm{GAE}(\gamma,\lambda)}
+=
+\sum_{l=0}^{\infty}(\gamma\lambda)^l\delta_{t+l}.
+\label{eq:gae}
+\end{equation}
+
+\begin{proposition}
+Với mọi $\lambda\in[0,1]$:
+\begin{enumerate}
+\item Nếu $\lambda=0$ thì $\hat A_t=\delta_t$ (TD(0)).
+\item Nếu $\lambda=1$ thì
+\begin{equation}
+\hat A_t
+=
+\sum_{l=0}^{\infty}\gamma^l r_{t+l}-V(s_t)
+\end{equation}
+(lợi thế Monte Carlo trừ baseline).
+\item Nếu $V=V^\pi$ thì
+\begin{equation}
+\mathbb{E}\left[\hat A_t\mid s_t,a_t\right]
+=
+A^\pi(s_t,a_t).
+\end{equation}
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+\textbf{Trường hợp $\lambda=0$.}
+Thay $\lambda=0$ vào~\eqref{eq:gae}:
+\begin{equation}
+\hat A_t
+=
+(\gamma\cdot0)^0\delta_t
+=
+\delta_t.
+\end{equation}
+
+\textbf{Trường hợp $\lambda=1$.}
+Thay $\lambda=1$:
+\begin{equation}
+\hat A_t
+=
+\sum_{l=0}^{\infty}\gamma^l\delta_{t+l}
+=
+\sum_{l=0}^{\infty}\gamma^l
+\left(r_{t+l}+\gamma V(s_{t+l+1})-V(s_{t+l})\right).
+\end{equation}
+Tách tổng:
+\begin{align}
+\hat A_t
+&=
+\sum_{l=0}^{\infty}\gamma^l r_{t+l}
++
+\sum_{l=0}^{\infty}\gamma^{l+1}V(s_{t+l+1})
+-
+\sum_{l=0}^{\infty}\gamma^l V(s_{t+l})\\
+&=
+\sum_{l=0}^{\infty}\gamma^l r_{t+l}
++
+\sum_{m=1}^{\infty}\gamma^{m}V(s_{t+m})
+-
+V(s_t)
+-
+\sum_{m=1}^{\infty}\gamma^{m}V(s_{t+m})\\
+&=
+\sum_{l=0}^{\infty}\gamma^l r_{t+l}-V(s_t).
+\end{align}
+
+\textbf{Trường hợp $V=V^\pi$: không chệch.}
+Với $l=0$:
+\begin{equation}
+\mathbb{E}\left[\delta_t\mid s_t,a_t\right]
+=
+Q^\pi(s_t,a_t)-V^\pi(s_t)
+=
+A^\pi(s_t,a_t).
+\end{equation}
+Với $l\ge1$, dùng tower property:
+\begin{align}
+\mathbb{E}\left[\delta_{t+l}\mid s_t,a_t\right]
+&=
+\mathbb{E}\left[
+\mathbb{E}\left[\delta_{t+l}\mid s_{t+l},a_{t+l}\right]
+\mid s_t,a_t
+\right]\\
+&=
+\mathbb{E}\left[
+A^\pi(s_{t+l},a_{t+l})
+\mid s_t,a_t
+\right].
+\end{align}
+Lấy kỳ vọng theo $a_{t+l}\sim\pi(\cdot\mid s_{t+l})$:
+\begin{equation}
+\mathbb{E}_{a_{t+l}\sim\pi}
+\left[A^\pi(s_{t+l},a_{t+l})\right]
+=
+0.
+\end{equation}
+Do đó
+\begin{equation}
+\mathbb{E}\left[\delta_{t+l}\mid s_t,a_t\right]=0
+\qquad(l\ge1).
+\end{equation}
+Suy ra
+\begin{align}
+\mathbb{E}\left[\hat A_t\mid s_t,a_t\right]
+&=
+\mathbb{E}\left[\delta_t\mid s_t,a_t\right]
++
+\sum_{l=1}^{\infty}(\gamma\lambda)^l
+\mathbb{E}\left[\delta_{t+l}\mid s_t,a_t\right]\\
+&=
+A^\pi(s_t,a_t).
+\end{align}
+\end{proof}
+
+% =====================================================================
 \section{Hàm mục tiêu cắt của PPO}
-Chứng minh $L^{\text{CLIP}}(\theta)$ là cận dưới của $\mathbb{E}[\rho_t \hat{A}_t]$ và gradient bằng $0$ khi $\rho_t$ vượt khỏi $[1-\epsilon, 1+\epsilon]$ theo hướng có lợi.
-% [TRÌNH BÀY CHỨNG MINH CHI TIẾT]
 
+\paragraph{Công thức xuất phát: tỷ lệ quan trọng.}
+Đặt
+\begin{equation}
+\rho_t(\theta)
+=
+\frac{\pi_\theta(a_t\mid s_t)}
+{\pi_{\theta_{\mathrm{old}}}(a_t\mid s_t)}.
+\end{equation}
+Mục tiêu PPO:
+\begin{equation}
+L^{\mathrm{CLIP}}(\theta)
+=
+\mathbb{E}_t\left[
+\min\left(
+\rho_t(\theta)\hat A_t,\;
+\operatorname{clip}\left(\rho_t(\theta),1-\epsilon,1+\epsilon\right)\hat A_t
+\right)
+\right].
+\label{eq:ppo-clip}
+\end{equation}
+
+\begin{proposition}
+Với mọi $\theta$,
+\begin{equation}
+L^{\mathrm{CLIP}}(\theta)
+\le
+\mathbb{E}_t\left[\rho_t(\theta)\hat A_t\right].
+\end{equation}
+Ngoài ra, gradient của số hạng bị cắt bằng $0$ khi $\rho_t$ vượt ra ngoài
+$[1-\epsilon,1+\epsilon]$ theo hướng làm tăng mục tiêu.
+\end{proposition}
+
+\begin{proof}
+\textbf{Bước 1: bất đẳng thức.}
+Với từng mẫu,
+\begin{equation}
+\min\left(\rho_t\hat A_t,\operatorname{clip}(\rho_t,1-\epsilon,1+\epsilon)\hat A_t\right)
+\le
+\rho_t\hat A_t.
+\end{equation}
+Lấy kỳ vọng theo $t$ được điều phải chứng minh.
+
+\textbf{Bước 2: phân nhánh theo dấu của $\hat A_t$.}
+Với $\hat A_t>0$:
+\begin{equation}
+L_t^{\mathrm{CLIP}}
+=
+\begin{cases}
+\rho_t\hat A_t, & \rho_t\le1+\epsilon,\\
+(1+\epsilon)\hat A_t, & \rho_t>1+\epsilon.
+\end{cases}
+\end{equation}
+Với $\hat A_t<0$:
+\begin{equation}
+L_t^{\mathrm{CLIP}}
+=
+\begin{cases}
+(1-\epsilon)\hat A_t, & \rho_t<1-\epsilon,\\
+\rho_t\hat A_t, & \rho_t\ge1-\epsilon.
+\end{cases}
+\end{equation}
+
+\textbf{Bước 3: gradient triệt tiêu.}
+Khi $\hat A_t>0$ và $\rho_t>1+\epsilon$, mục tiêu là hằng số
+$(1+\epsilon)\hat A_t$ theo $\theta$, nên
+\begin{equation}
+\nabla_\theta L_t^{\mathrm{CLIP}}=0.
+\end{equation}
+Khi $\hat A_t<0$ và $\rho_t<1-\epsilon$, mục tiêu là hằng số
+$(1-\epsilon)\hat A_t$, nên gradient cũng bằng $0$.
+\end{proof}
+
+% =====================================================================
 \section{Phân kỳ KL giữa hai chính sách Gauss và Gradient chính sách}
-Chứng minh $\mathrm{KL}(\mathcal{N}(\mu_1,\sigma^2 I) \,\|\, \mathcal{N}(\mu_2,\sigma^2 I)) = \frac{\|\mu_1-\mu_2\|^2}{2\sigma^2}$ và dẫn xuất $\nabla_\theta \log \pi_\theta(a \mid s)$.
-% [TRÌNH BÀY CHỨNG MINH CHI TIẾT]
 
+\paragraph{Công thức xuất phát: KL hai Gauss cùng phương sai.}
+Cho
+\begin{equation}
+p=\mathcal{N}(\mu_1,\sigma^2 I),
+\qquad
+q=\mathcal{N}(\mu_2,\sigma^2 I)
+\end{equation}
+trong $\mathbb{R}^d$.
+
+\paragraph{Công thức cần chứng minh.}
+\begin{equation}
+\mathrm{KL}(p\|q)
+=
+\frac{\|\mu_1-\mu_2\|^2}{2\sigma^2}.
+\label{eq:kl-iso}
+\end{equation}
+
+\begin{proof}
+\textbf{Bước 1: viết log tỷ lệ.}
+\begin{align}
+\log\frac{p(x)}{q(x)}
+&=
+-\frac{\|x-\mu_1\|^2}{2\sigma^2}
++
+\frac{\|x-\mu_2\|^2}{2\sigma^2}\\
+&=
+\frac{\|x-\mu_2\|^2-\|x-\mu_1\|^2}{2\sigma^2}.
+\end{align}
+
+\textbf{Bước 2: lấy kỳ vọng dưới $p$.}
+Đặt $x=\mu_1+\sigma z$ với $z\sim\mathcal{N}(0,I)$. Khi đó
+\begin{align}
+\mathbb{E}_p\|x-\mu_1\|^2
+&=
+\sigma^2\mathbb{E}\|z\|^2
+=
+d\sigma^2,\\
+\mathbb{E}_p\|x-\mu_2\|^2
+&=
+\|\mu_1-\mu_2\|^2+d\sigma^2.
+\end{align}
+
+\textbf{Bước 3: trừ và chia.}
+\begin{align}
+\mathrm{KL}(p\|q)
+&=
+\mathbb{E}_p\left[\log\frac{p(x)}{q(x)}\right]\\
+&=
+\frac{
+\left(\|\mu_1-\mu_2\|^2+d\sigma^2\right)-d\sigma^2
+}{2\sigma^2}\\
+&=
+\frac{\|\mu_1-\mu_2\|^2}{2\sigma^2}.
+\end{align}
+\end{proof}
+
+\paragraph{Công thức score function cho Gauss chéo.}
+Với
+\begin{equation}
+\pi_\theta(a\mid s)
+=
+\mathcal{N}\left(\mu_\theta(s),\Sigma_\theta(s)\right),
+\qquad
+\Sigma_\theta=\operatorname{diag}(\sigma_1^2,\dots,\sigma_d^2),
+\end{equation}
+ta có
+\begin{equation}
+\nabla_\theta\log\pi_\theta(a\mid s)
+=
+(\nabla_\theta\mu)^\top\Sigma^{-1}(a-\mu)
++
+\frac12(a-\mu)^\top\Sigma^{-1}
+(\nabla_\theta\Sigma)\Sigma^{-1}(a-\mu)
+-
+\frac12\operatorname{tr}\left(\Sigma^{-1}\nabla_\theta\Sigma\right).
+\end{equation}
+Nếu tham số hóa theo $\log\sigma_j$ thì
+\begin{equation}
+\nabla_\theta\log\pi_\theta(a\mid s)
+=
+\sum_{j=1}^d
+\left[
+\frac{a_j-\mu_j}{\sigma_j^2}\nabla_\theta\mu_j
++
+\left(
+\frac{(a_j-\mu_j)^2}{\sigma_j^2}-1
+\right)
+\nabla_\theta\log\sigma_j
+\right].
+\end{equation}
+
+\paragraph{Log-derivative trick.}
+Với điều kiện chính quy,
+\begin{equation}
+\nabla_\theta\mathbb{E}_{a\sim\pi_\theta}[f(a)]
+=
+\mathbb{E}_{a\sim\pi_\theta}
+\left[f(a)\nabla_\theta\log\pi_\theta(a)\right].
+\end{equation}
+Đây là công thức được dùng để suy ra gradient chính sách.
+
+% =====================================================================
 \section{Cận dưới quy hoạch tuyến tính biết trước tương lai}
-Mô hình hóa bài toán điều độ pin dạng LP trong \texttt{lp.py} và chứng minh chi phí tối ưu của bài toán biết trước tương lai là cận dưới cho chi phí kỳ vọng của mọi chính sách nhân quả.
-% [TRÌNH BÀY CHỨNG MINH CHI TIẾT]
+
+\paragraph{Công thức xuất phát: mô hình LP.}
+Xét $T$ bước với các biến:
+$c_t$ (sạc), $d_t$ (xả), $g_t$ (mua điện lưới), $e_t$ (bán điện),
+$s_t$ (trạng thái pin). Bài toán LP trong \texttt{src/lp.py} là
+\begin{align}
+\min\quad
+&\sum_{t=0}^{T-1}
+\left[
+\kappa(c_t+d_t)\Delta t
++
+\pi_t g_t\Delta t
+-
+\pi_t^{\mathrm{sell}} e_t\Delta t
+\right]
+-
+v_{\mathrm{term}}(s_T-s_0),\\
+\text{s.t.}\quad
+&s_{t+1}
+=
+s_t+\eta_c c_t\Delta t-\frac{d_t\Delta t}{\eta_d},\\
+&g_t-e_t-c_t+d_t=\ell_t-pv_t,\\
+&0\le c_t,d_t\le P,\\
+&s_{\min}\le s_t\le s_{\max},\\
+&g_t,e_t\ge0.
+\end{align}
+
+\paragraph{Công thức cần chứng minh: LP là cận dưới.}
+\begin{proposition}
+Gọi $V^*_{\mathrm{LP}}$ là giá trị tối ưu của LP biết trước toàn bộ tương lai.
+Với mọi chính sách nhân quả $\pi$,
+\begin{equation}
+\mathbb{E}_{\tau\sim\pi}
+\left[\text{adj\_cost}(\tau)\right]
+\ge
+V^*_{\mathrm{LP}}.
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+\textbf{Bước 1: quỹ đạo của mọi chính sách nhân quả đều khả thi cho LP.}
+Môi trường mô phỏng áp đúng:
+\begin{itemize}
+\item động lực SoC;
+\item cân bằng năng lượng;
+\item giới hạn công suất sạc/xả;
+\item giới hạn SoC;
+\item điều kiện không âm của $g_t,e_t$.
+\end{itemize}
+Do đó, với mọi quỹ đạo sinh bởi $\pi$, bộ biến
+$(c_t,d_t,g_t,e_t,s_t)$ tương ứng là một điểm khả thi của LP.
+
+\textbf{Bước 2: mọi điểm khả thi có chi phí không nhỏ hơn optimum.}
+Theo định nghĩa,
+\begin{equation}
+\text{adj\_cost}(\tau)
+\ge
+V^*_{\mathrm{LP}}
+\qquad
+\text{với mọi $\tau$ khả thi}.
+\end{equation}
+
+\textbf{Bước 3: lấy kỳ vọng.}
+Vì bất đẳng thức đúng với từng quỹ đạo,
+\begin{equation}
+\mathbb{E}_{\tau\sim\pi}
+\left[\text{adj\_cost}(\tau)\right]
+\ge
+V^*_{\mathrm{LP}}.
+\end{equation}
+LP biết trước tương lai là một \emph{information relaxation}: nó được phép dùng nhiều thông tin hơn chính sách nhân quả, nên giá trị tối ưu của nó là cận dưới.
+\end{proof}
 
 % =====================================================================
 \chapter{Phần C -- Bài tập và kiểm chứng số học}
+
 \section{Bài tập 1: Tính tay $\delta_t$ và $\hat{A}_t$ trên quỹ đạo 5 bước}
-% [TRÌNH BÀY BẢNG TÍNH TAY VÀ KẾT QUẢ]
 
-\section{Bài tập 2: Đồ thị $L^{\text{CLIP}}$ theo $\rho_t$}
-% [CHÈN HÌNH VÀ GIẢI THÍCH CƠ CHẾ CẮT]
+\paragraph{Công thức 1: TD residual.}
+\begin{equation}
+\delta_t
+=
+r_t+\gamma V(s_{t+1})-V(s_t).
+\end{equation}
 
-\section{Bài tập 3: KL giữa hai chính sách Gauss đa biến và kiểm chứng Monte Carlo}
-% [TRÌNH BÀY CÔNG THỨC VÀ BIỂU ĐỒ HỘI TỤ MONTE CARLO]
+\paragraph{Công thức 2: GAE recursion.}
+\begin{equation}
+\hat A_t
+=
+\delta_t+\gamma\lambda\hat A_{t+1},
+\qquad
+\hat A_4=\delta_4.
+\end{equation}
 
-\section{Bài tập 4: Khảo sát độ nhạy PPO trên Pendulum (5 hạt giống)}
-% [CHÈN ĐƯỜNG CONG HỌC KÈM KHOẢNG TIN CẬY QUA 5 SEED]
+\paragraph{Dữ liệu tính tay.}
+Chọn
+\begin{equation}
+\gamma=0.99,\qquad \lambda=0.95,\qquad \gamma\lambda=0.9405.
+\end{equation}
+Quỹ đạo 5 bước:
+\begin{center}
+\begin{tabular}{cccccc}
+\toprule
+$t$ & $r_t$ & $V(s_t)$ & $V(s_{t+1})$ & $\delta_t$ & $\hat A_t$ \\
+\midrule
+0 & $1.0$  & $0.50$ & $0.60$ & $1.0940$  & $1.07585$ \\
+1 & $0.5$  & $0.60$ & $0.55$ & $0.4445$  & $-0.01930$ \\
+2 & $0.2$  & $0.55$ & $0.40$ & $0.0460$  & $-0.49314$ \\
+3 & $0.0$  & $0.40$ & $0.30$ & $-0.1030$ & $-0.57325$ \\
+4 & $-0.2$ & $0.30$ & $0.00$ & $-0.5000$ & $-0.50000$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Cách tính $\delta_t$.}
+\begin{align}
+\delta_0
+&=1.0+0.99(0.60)-0.50
+=1.0940,\\
+\delta_1
+&=0.5+0.99(0.55)-0.60
+=0.4445,\\
+\delta_2
+&=0.2+0.99(0.40)-0.55
+=0.0460,\\
+\delta_3
+&=0.0+0.99(0.30)-0.40
+=-0.1030,\\
+\delta_4
+&=-0.2+0.99(0.00)-0.30
+=-0.5000.
+\end{align}
+
+\paragraph{Cách tính $\hat A_t$ bằng đệ quy ngược.}
+\begin{align}
+\hat A_4
+&=\delta_4
+=-0.50000,\\
+\hat A_3
+&=\delta_3+\gamma\lambda\hat A_4
+=-0.1030+0.9405(-0.5000)
+=-0.57325,\\
+\hat A_2
+&=\delta_2+\gamma\lambda\hat A_3
+=0.0460+0.9405(-0.57325)
+=-0.49314,\\
+\hat A_1
+&=\delta_1+\gamma\lambda\hat A_2
+=0.4445+0.9405(-0.49314)
+=-0.01930,\\
+\hat A_0
+&=\delta_0+\gamma\lambda\hat A_1
+=1.0940+0.9405(-0.01930)
+=1.07585.
+\end{align}
+
+\paragraph{Kiểm tra bằng khai triển trực tiếp.}
+Ví dụ với $\hat A_2$:
+\begin{align}
+\hat A_2
+&=
+\delta_2+\gamma\lambda\delta_3+(\gamma\lambda)^2\delta_4\\
+&=
+0.0460+0.9405(-0.1030)+(0.9405)^2(-0.5000)\\
+&=
+0.0460-0.09687-0.44227\\
+&=
+-0.49314.
+\end{align}
+Kết quả trùng với đệ quy ngược.
 
 % =====================================================================
+\section{Bài tập 2: Đồ thị $L^{\mathrm{CLIP}}$ theo $\rho_t$}
+
+\paragraph{Công thức xuất phát.}
+\begin{equation}
+L^{\mathrm{CLIP}}(\rho)
+=
+\min\left(
+\rho\hat A,\;
+\operatorname{clip}(\rho,1-\epsilon,1+\epsilon)\hat A
+\right).
+\end{equation}
+
+\paragraph{Biến đổi: dạng từng khúc.}
+Với $\hat A>0$:
+\begin{equation}
+L^{\mathrm{CLIP}}(\rho)
+=
+\begin{cases}
+\rho\hat A, & \rho\le1+\epsilon,\\
+(1+\epsilon)\hat A, & \rho>1+\epsilon.
+\end{cases}
+\end{equation}
+Với $\hat A<0$:
+\begin{equation}
+L^{\mathrm{CLIP}}(\rho)
+=
+\begin{cases}
+(1-\epsilon)\hat A, & \rho<1-\epsilon,\\
+\rho\hat A, & \rho\ge1-\epsilon.
+\end{cases}
+\end{equation}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=2.8]
+  % trục
+  \draw[->] (0,0) -- (1.65,0) node[right] {$\rho$};
+  \draw[->] (0,-1.6) -- (0,1.6) node[above] {$L^{\mathrm{CLIP}}$};
+  % biên clip
+  \draw[dashed] (0.8,-1.6) -- (0.8,1.6);
+  \draw[dashed] (1.2,-1.6) -- (1.2,1.6);
+  \node[below] at (0.8,-1.55) {$1-\epsilon$};
+  \node[below] at (1.2,-1.55) {$1+\epsilon$};
+  % A = +1
+  \draw[very thick,blue] (0,0) -- (1.2,1.2) -- (1.6,1.2);
+  \node[blue,right] at (1.6,1.2) {$\hat A=+1$};
+  % A = -1
+  \draw[very thick,red] (0,-0.8) -- (0.8,-0.8) -- (1.6,-1.6);
+  \node[red,right] at (1.6,-1.6) {$\hat A=-1$};
+  \fill (1.2,1.2) circle (1.5pt);
+  \fill (0.8,-0.8) circle (1.5pt);
+\end{tikzpicture}
+\caption{Đồ thị $L^{\mathrm{CLIP}}$ với $\epsilon=0.2$ cho hai trường hợp
+$\hat A=+1$ và $\hat A=-1$. Vùng nằm ngang là vùng gradient bị triệt tiêu.}
+\label{fig:lclip}
+\end{figure}
+
+\paragraph{Giải thích cơ chế cắt.}
+\begin{itemize}
+\item Với $\hat A>0$, khi $\rho>1+\epsilon$, mục tiêu bị chặn trên bởi
+$(1+\epsilon)\hat A$; tăng xác suất hành động tốt quá mạnh không còn được thưởng thêm.
+\item Với $\hat A<0$, khi $\rho<1-\epsilon$, mục tiêu bị chặn dưới bởi
+$(1-\epsilon)\hat A$; giảm xác suất hành động xấu quá mạnh không còn được thưởng thêm.
+\item Nhờ vậy PPO hạn chế bước cập nhật quá lớn, đổi lại tốc độ học chậm hơn.
+\end{itemize}
+
+% =====================================================================
+\section{Bài tập 3: KL giữa hai chính sách Gauss đa biến và kiểm chứng Monte Carlo}
+
+\paragraph{Công thức xuất phát: KL hai Gauss tổng quát.}
+Cho
+\begin{equation}
+p=\mathcal{N}(\mu_1,\Sigma_1),
+\qquad
+q=\mathcal{N}(\mu_2,\Sigma_2).
+\end{equation}
+Khi đó
+\begin{equation}
+\mathrm{KL}(p\|q)
+=
+\frac12\left[
+\log\frac{|\Sigma_2|}{|\Sigma_1|}
++
+\operatorname{tr}\left(\Sigma_2^{-1}\Sigma_1\right)
++
+(\mu_2-\mu_1)^\top\Sigma_2^{-1}(\mu_2-\mu_1)
+-
+d
+\right].
+\label{eq:kl-general}
+\end{equation}
+
+\paragraph{Biến đổi 1: viết log mật độ.}
+\begin{align}
+\log p(x)
+&=
+-\frac d2\log(2\pi)
+-\frac12\log|\Sigma_1|
+-\frac12(x-\mu_1)^\top\Sigma_1^{-1}(x-\mu_1),\\
+\log q(x)
+&=
+-\frac d2\log(2\pi)
+-\frac12\log|\Sigma_2|
+-\frac12(x-\mu_2)^\top\Sigma_2^{-1}(x-\mu_2).
+\end{align}
+
+\paragraph{Biến đổi 2: lấy kỳ vọng dưới $p$.}
+Với $x\sim p$,
+\begin{align}
+\mathbb{E}_p\left[(x-\mu_2)^\top\Sigma_2^{-1}(x-\mu_2)\right]
+&=
+\operatorname{tr}\left(\Sigma_2^{-1}\Sigma_1\right)
++
+(\mu_2-\mu_1)^\top\Sigma_2^{-1}(\mu_2-\mu_1),\\
+\mathbb{E}_p\left[(x-\mu_1)^\top\Sigma_1^{-1}(x-\mu_1)\right]
+&=
+d.
+\end{align}
+Thay vào $\mathrm{KL}(p\|q)=\mathbb{E}_p[\log p(x)-\log q(x)]$ được~\eqref{eq:kl-general}.
+
+\paragraph{Trường hợp chéo.}
+Nếu $\Sigma_1=\operatorname{diag}(\sigma_{1j}^2)$ và
+$\Sigma_2=\operatorname{diag}(\sigma_{2j}^2)$ thì
+\begin{equation}
+\mathrm{KL}(p\|q)
+=
+\frac12\sum_{j=1}^d
+\left[
+\frac{\sigma_{1j}^2}{\sigma_{2j}^2}
++
+\frac{(\mu_{2j}-\mu_{1j})^2}{\sigma_{2j}^2}
+-
+1
++
+2\log\frac{\sigma_{2j}}{\sigma_{1j}}
+\right].
+\end{equation}
+
+\paragraph{Công thức Monte Carlo.}
+Lấy $x_n\sim p$ độc lập:
+\begin{equation}
+\hat D_N
+=
+\frac1N\sum_{n=1}^N
+\left[\log p(x_n)-\log q(x_n)\right].
+\end{equation}
+Khi đó $\mathbb{E}[\hat D_N]=\mathrm{KL}(p\|q)$. Theo định lý giới hạn trung tâm,
+\begin{equation}
+\sqrt N\left(\hat D_N-\mathrm{KL}(p\|q)\right)
+\overset{d}{\longrightarrow}
+\mathcal{N}(0,\sigma_{\mathrm{KL}}^2),
+\end{equation}
+và sai số chuẩn xấp xỉ
+\begin{equation}
+\mathrm{SE}(\hat D_N)
+=
+\frac{s_N}{\sqrt N},
+\end{equation}
+với $s_N$ là độ lệch chuẩn mẫu của các giá trị
+$\log p(x_n)-\log q(x_n)$.
+
+\paragraph{Ví dụ số.}
+Chọn $d=2$,
+\begin{equation}
+\mu_1=(0,0),\quad \mu_2=(1,-0.5),\quad
+\sigma_1=(1,2),\quad \sigma_2=(1.5,1).
+\end{equation}
+Công thức đóng cho
+\begin{equation}
+\mathrm{KL}(p\|q)=1.281762.
+\end{equation}
+Bảng dưới là một lần chạy Monte Carlo minh họa với seed cố định:
+\begin{center}
+\begin{tabular}{rrr}
+\toprule
+$N$ & $\hat D_N$ & $\mathrm{SE}$ \\
+\midrule
+$10^2$ & $1.7533$ & $0.3055$ \\
+$10^3$ & $1.2404$ & $0.0761$ \\
+$10^4$ & $1.3265$ & $0.0243$ \\
+$10^5$ & $1.2798$ & $0.00764$ \\
+$10^6$ & $1.2841$ & $0.00242$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Sai số giảm theo $O(1/\sqrt N)$, phù hợp với công thức sai số chuẩn.
+
+% =====================================================================
+\section{Bài tập 4: Khảo sát độ nhạy PPO trên Pendulum (5 hạt giống)}
+
+\paragraph{Công thức 1: mục tiêu PPO.}
+\begin{equation}
+L^{\mathrm{CLIP}}(\theta)
+=
+\mathbb{E}_t\left[
+\min\left(
+\rho_t(\theta)\hat A_t,\;
+\operatorname{clip}(\rho_t(\theta),1-\epsilon,1+\epsilon)\hat A_t
+\right)
+\right].
+\end{equation}
+
+\paragraph{Công thức 2: GAE.}
+\begin{equation}
+\hat A_t
+=
+\sum_{l=0}^{\infty}(\gamma\lambda)^l
+\left(r_{t+l}+\gamma V(s_{t+l+1})-V(s_{t+l})\right).
+\end{equation}
+
+\paragraph{Thiết kế khảo sát.}
+\begin{itemize}
+\item Môi trường: \texttt{Pendulum-v1} (hành động liên tục).
+\item Số hạt giống: $5$ seed độc lập.
+\item Siêu tham số cố định:
+$\gamma=0.99$, $\lambda=0.95$, $\mathrm{lr}=3\times10^{-4}$,
+$n_{\mathrm{steps}}=2048$, batch size $64$, $10$ epoch.
+\item Biến khảo sát: $\epsilon\in\{0.1,0.2,0.3\}$.
+\item Ngân sách: $100{,}000$ bước mỗi lần chạy.
+\item Đánh giá: return trung bình của $20$ episode cuối.
+\end{itemize}
+
+\paragraph{Công thức thống kê.}
+Gọi $R_i$ là return của seed $i$:
+\begin{align}
+\bar R
+&=
+\frac15\sum_{i=1}^5 R_i,\\
+s_R
+&=
+\sqrt{\frac{1}{4}\sum_{i=1}^5\left(R_i-\bar R\right)^2},\\
+\mathrm{CI}_{95\%}
+&=
+\bar R\pm t_{0.975,4}\frac{s_R}{\sqrt5},
+\qquad t_{0.975,4}=2.776.
+\end{align}
+
+\paragraph{Công thức độ nhạy.}
+Với mỗi mức $\epsilon_k$,
+\begin{equation}
+\Delta
+=
+\max_k\bar R_k-\min_k\bar R_k,
+\qquad
+\mathrm{CV}_k
+=
+\frac{s_{R_k}}{|\bar R_k|}.
+\end{equation}
+$\Delta$ càng lớn thì PPO càng nhạy với $\epsilon$; $\mathrm{CV}$ càng lớn thì kết quả càng phân tán giữa các seed.
+
+\paragraph{Cách diễn giải.}
+\begin{itemize}
+\item $\epsilon$ nhỏ: cập nhật thận trọng, đường cong ổn định hơn nhưng có thể học chậm.
+\item $\epsilon$ lớn: cập nhật mạnh hơn, có thể học nhanh hơn nhưng dễ dao động hoặc sụp.
+\item Kết luận chỉ nên dựa trên trung bình $\pm$ độ lệch chuẩn và CI $95\%$, không dựa trên một seed duy nhất.
+\end{itemize}
+
+\paragraph{Ghi chú.}
+Phần này trình bày công thức và thiết kế khảo sát. Các ô số liệu cụ thể cần được điền từ log chạy thực nghiệm (5 seed $\times$ 3 mức $\epsilon$); không nên đưa số liệu giả vào báo cáo.
+
 \chapter{Phần D -- Ứng dụng thực tiễn: Điều khiển hệ thống Pin -- PV mái nhà}
 \section{Thu thập và tiền xử lý dữ liệu}
-Tóm tắt quy trình làm sạch phụ tải CU-BEMS (\texttt{clean\_cubems.py}), thu thập thời tiết Open-Meteo (\texttt{fetch\_weather.py}, giai đoạn 2017--2019), và ghép bảng theo giờ (\texttt{build\_dataset.py}). Biểu giá mô phỏng áp theo QĐ 4495/QĐ-BCT đến 19/03/2019 và QĐ 648/QĐ-BCT từ 20/03/2019 (kinh doanh $\ge 22$ kV, chưa VAT), khung giờ theo Thông tư 16/2014/TT-BCT. Chi tiết xem Phụ lục~\ref{app:datasheet}.
+Tóm tắt quy trình làm sạch phụ tải CU-BEMS (\texttt{clean\_cubems.py}), thu thập thời tiết Open-Meteo (\texttt{fetch\_weather.py}, giai đoạn 2017--2019), và ghép bảng theo giờ (\texttt{build\_dataset.py}). Phụ tải CU-BEMS là của một tòa nhà ở Bangkok (Thái Lan), được dùng làm \emph{proxy} cho phụ tải văn phòng và để kiểm tra khả năng chuyển bối cảnh sang biểu giá TOU Việt Nam; không phải dữ liệu đo tại Việt Nam. Biểu giá lịch sử áp theo QĐ 4495/QĐ-BCT đến 19/03/2019 và QĐ 648/QĐ-BCT từ 20/03/2019 (kinh doanh $\ge 22$ kV, chưa VAT), khung giờ theo Thông tư 16/2014/TT-BCT. Kịch bản độ bền zero-shot còn dùng biểu giá hiện hành QĐ 2892/QĐ-BCT (từ 01/11/2026, kinh doanh khác cấp trung áp trở lên: bình thường 2.829, thấp điểm 1.577, cao điểm 4.924 đ/kWh) và khung giờ QĐ 963/QĐ-BCT. Chi tiết xem Phụ lục~\ref{app:datasheet}.
 
 \section{Mô hình hệ thống: PV và Pin}
 \begin{itemize}
@@ -137,7 +1684,7 @@ Tóm tắt quy trình làm sạch phụ tải CU-BEMS (\texttt{clean\_cubems.py}
 
 \section{Huấn luyện tác tử và chuẩn so sánh}
 \begin{itemize}
-  \item Chia tập theo thời gian: Train (60\%) / Validation (20\%) / Test (20\%).
+  \item Chia tập theo thời gian 60/20/20: train $2018$-$07$-$01$ 00:00--$2019$-$06$-$03$ 10:00 (7.601 h), validation $2019$-$06$-$03$ 11:00--$2019$-$09$-$17$ 09:00 (2.534 h), test $2019$-$09$-$17$ 10:00--$2019$-$12$-$31$ 23:00 (2.534 h).
   \item Tuning nhẹ trên tập validation với 1 hạt giống và ngân sách rút gọn qua \texttt{scripts/tune\_val.py} (kết quả \texttt{results/val\_tuning.csv}, cấu hình chọn \texttt{results/best\_configs.json}); sau đó huấn luyện lại 5 hạt giống với \emph{đúng} cấu hình tốt nhất: custom \texttt{clip=0.2, ent=0.01}, PPO \texttt{clip=0.2, ent=0.0}, SAC \texttt{lr=1e-4, train\_freq=1}. Residual dùng cấu hình PPO và khởi tạo action head bằng 0; BC được huấn luyện riêng trên train rồi khởi tạo PPO. Tập test không được dùng trong bước chọn cấu hình; SAC giữ cấu hình tốt nhất dù tốn 150k lần cập nhật gradient. PPO tự cài đã được sửa log-prob theo action đã clip, khởi tạo orthogonal và chuẩn hóa value target (kiểm chứng ở test OK 6--8).
   \item Chuẩn so sánh: Không pin, Quy tắc kinh nghiệm, MPC với dự báo thực tế, MPC hoàn hảo, và LP biết trước tương lai.
 \end{itemize}
@@ -155,7 +1702,7 @@ Quy tắc kinh nghiệm & $4.530\times10^8$ & 0.882 & 0.981 & 75.0 \\
 MPC (dự báo) & $4.564\times10^8$ & 0.794 & 0.949 & 80.1 \\
 PPO tự cài (300k bước) & $(4.954 \pm 0.241)\times10^8$ & $-0.223 \pm 0.629$ & $0.937 \pm 0.030$ & $45.7 \pm 30.7$ \\
 PPO/SB3 (300k bước) & $(4.744 \pm 0.171)\times10^8$ & $0.326 \pm 0.447$ & $0.953 \pm 0.009$ & $33.1 \pm 42.0$ \\
-SAC/SB3 (150k bước) & $(4.629 \pm 0.054)\times10^8$ & $0.626 \pm 0.140$ & $0.946 \pm 0.003$ & $81.9 \pm 9.9$ \\
+SAC/SB3 (150k bước) & $(4.608 \pm 0.026)\times10^8$ & $0.679 \pm 0.067$ & $0.944 \pm 0.007$ & $88.0 \pm 5.2$ \\
 PPO residual (300k bước) & $(4.540 \pm 0.015)\times10^8$ & $0.857 \pm 0.040$ & $0.966 \pm 0.007$ & $79.5 \pm 2.2$ \\
 PPO + BC (300k bước) & $(4.554 \pm 0.016)\times10^8$ & $0.821 \pm 0.041$ & $0.947 \pm 0.011$ & $80.6 \pm 4.2$ \\
 LP Oracle (cận dưới) & $4.485\times10^8$ & 1.000 & 1.000 & 79.9 \\
@@ -166,7 +1713,7 @@ LP Oracle (cận dưới) & $4.485\times10^8$ & 1.000 & 1.000 & 79.9 \\
 \footnotesize
 \textbf{Ghi chú về chỉ số và ngân sách.} \texttt{adj\_cost} $=$ \texttt{cost} $-\,v_{\text{term}}(s_{\text{cuối}}-s_0)$, trong khi \texttt{cost} $=$ chi phí điện $+$ hao mòn. Vì vậy \texttt{run\_baselines.py} in ra $4.532$ (rule), $4.566$ (MPC) và $4.487$ ($\times10^8$ đ, cột \texttt{cost}), còn bảng dùng lần lượt $4.530$, $4.564$ và $4.485$ (cột \texttt{adj\_cost}); mọi tỷ lệ tiết kiệm đều được tính từ \texttt{adj\_cost}. Custom, PPO, residual và BC dùng 300.000 bước tương tác; SAC dùng 150.000 bước. Số lần cập nhật gradient không bằng nhau: PPO cập nhật theo batch 2.048 bước, còn SAC cập nhật một gradient sau \emph{mỗi} bước (\texttt{train\_freq=1}, tức 150.000 lần). Thứ hạng vì thế cần đọc cùng ghi chú này, không phải so sánh công bằng về số gradient.\normalsize
 
-Kết quả RL có độ phân tán lớn giữa các hạt giống. PPO tự cài trung bình còn tệ hơn không pin (`adj_cost` $4.954\times10^8$) vì 3/5 seed kết thúc ở biên SoC; PPO/SB3 có 2/5 seed gần như không dùng pin, kéo trung bình xuống. SAC ổn định hơn (trung bình $4.629\times10^8$, median $4.610\times10^8$) nhưng vẫn thua quy tắc. Hai biến thể dùng quy tắc làm prior cải thiện rõ rệt: \textbf{PPO residual} đạt trung bình $4.540\times10^8$, median $4.534\times10^8$, tỷ lệ tiết kiệm $0{,}857$; chỉ cao hơn quy tắc $0{,}2\%$ và tốt hơn MPC dự báo ($4.564\times10^8$), nhưng seed 3 vẫn kém rule ($4.567$ so với $4.530$). \textbf{PPO + BC} đạt $4.554\times10^8$ ($0{,}821$). Cơ chế residual là $a_{\text{env}} = \operatorname{clip}(a_{\text{rule}} + \alpha a_\theta, -1, 1)$ với $\alpha=0{,}25$: policy chỉ học phần hiệu chỉnh quanh hành vi rule, nên không rơi vào nghiệm xả cạn/đứng im như policy học từ đầu. BC được huấn luyện trên các episode rule có nhiễu nhẹ trên tập train, sau đó PPO tinh chỉnh toàn bộ policy. Không dùng test để chọn biến thể hay cấu hình.
+Kết quả RL có độ phân tán lớn giữa các hạt giống. PPO tự cài trung bình còn tệ hơn không pin (`adj_cost` $4.954\times10^8$) vì 3/5 seed kết thúc ở biên SoC; PPO/SB3 có 2/5 seed gần như không dùng pin, kéo trung bình xuống. SAC ổn định hơn (trung bình $4.608\times10^8$, median $4.604\times10^8$, độ lệch chuẩn $0.026\times10^8$) nhưng vẫn thua quy tắc. Hai biến thể dùng quy tắc làm prior cải thiện rõ rệt: \textbf{PPO residual} đạt trung bình $4.540\times10^8$, median $4.534\times10^8$, tỷ lệ tiết kiệm $0{,}857$; chỉ cao hơn quy tắc $0{,}2\%$ và tốt hơn MPC dự báo ($4.564\times10^8$), nhưng seed 3 vẫn kém rule ($4.567$ so với $4.530$). \textbf{PPO + BC} đạt $4.554\times10^8$ ($0{,}821$). Cơ chế residual là $a_{\text{env}} = \operatorname{clip}(a_{\text{rule}} + \alpha a_\theta, -1, 1)$ với $\alpha=0{,}25$: policy chỉ học phần hiệu chỉnh quanh hành vi rule, nên không rơi vào nghiệm xả cạn/đứng im như policy học từ đầu. BC được huấn luyện trên các episode rule có nhiễu nhẹ trên tập train, sau đó PPO tinh chỉnh toàn bộ policy. Không dùng test để chọn biến thể hay cấu hình.
 
 Nguyên nhân custom PPO regress: `ent_coef=0.01` chỉ hơn `0.0` khoảng $0{,}04\%$ ở 30k bước trên `val`, nhưng ở 300k bước gây `clip_fraction` $0{,}49$--$0{,}66$; đây là caveat của tuning ngắn hạn. Cần phân biệt hai loại bằng chứng: \texttt{tests/test\_pipeline.py} xác nhận \emph{môi trường hợp lệ} (ràng buộc được giữ, chi phí không vượt cận LP, residual bằng 0 trùng khít rule), còn nhận định \emph{chưa hội tụ} được suy từ Hình~\ref{fig:learning}: thưởng trung bình 20 episode cuối cao hơn 20 episode đầu nhưng đường cong vẫn chưa tạo plateau rõ và dải $\pm 1$ độ lệch chuẩn còn rộng. Đây là hệ quả của ngân sách huấn luyện và tuning ngắn hạn, không phải kết luận đã hội tụ.
 
@@ -196,32 +1743,32 @@ Giữ nguyên các tác tử đã huấn luyện, chỉ dựng lại dự báo P
 \toprule
 Kịch bản & PPO tự cài & PPO (SB3) & SAC (SB3) & Residual PPO & PPO + BC \\
 \midrule
-$\sigma=0$    & 4.952 / $-0.216$ & 4.744 / 0.325 & 4.624 / 0.638 & 4.540 / 0.857 & 4.554 / 0.821 \\
-$\sigma=0.1$  & 4.952 / $-0.216$ & 4.744 / 0.325 & 4.627 / 0.631 & 4.540 / 0.857 & 4.554 / 0.821 \\
-$\sigma=0.15$ & 4.954 / $-0.223$ & 4.744 / 0.326 & 4.629 / 0.626 & 4.540 / 0.857 & 4.554 / 0.821 \\
-$\sigma=0.2$  & 4.958 / $-0.233$ & 4.744 / 0.326 & 4.632 / 0.618 & 4.540 / 0.857 & 4.554 / 0.821 \\
-$\sigma=0.3$  & 4.966 / $-0.253$ & 4.743 / 0.329 & 4.639 / 0.598 & 4.540 / 0.857 & 4.554 / 0.821 \\
-Giá 2026 (zero-shot) & 6.226 / $-0.114$ & 6.037 / 0.294 & 5.886 / 0.621 & 5.822 / 0.759 & 5.812 / 0.780 \\
+$\sigma=0$    & 4.952 / $-0.216$ & 4.744 / 0.325 & 4.603 / 0.693 & 4.540 / 0.857 & 4.554 / 0.821 \\
+$\sigma=0.1$  & 4.952 / $-0.216$ & 4.744 / 0.325 & 4.606 / 0.685 & 4.540 / 0.857 & 4.554 / 0.821 \\
+$\sigma=0.15$ & 4.954 / $-0.223$ & 4.744 / 0.326 & 4.608 / 0.679 & 4.540 / 0.857 & 4.554 / 0.821 \\
+$\sigma=0.2$  & 4.958 / $-0.233$ & 4.744 / 0.326 & 4.612 / 0.669 & 4.540 / 0.857 & 4.554 / 0.821 \\
+$\sigma=0.3$  & 4.966 / $-0.253$ & 4.743 / 0.329 & 4.622 / 0.642 & 4.540 / 0.857 & 4.554 / 0.821 \\
+Giá 2026 (zero-shot) & 6.226 / $-0.114$ & 6.037 / 0.294 & 5.890 / 0.612 & 5.822 / 0.759 & 5.812 / 0.780 \\
 \bottomrule
 \end{tabular}}
 \end{table}
 
-Chi phí của các tác tử gần như không đổi khi $\sigma$ tăng từ 0 lên 0.3 (biến động dưới $0{,}4\%$), chứng tỏ chính sách học được không nhạy với mức nhiễu log-normal đã xét. Residual PPO và PPO + BC gần như bất biến vì hành vi cơ sở (rule) dùng phụ tải và PV hiện tại, không dựa vào \texttt{pv\_hat}; đây là lợi thế độ bền nhưng cũng là giới hạn về khả năng khai thác dự báo. Ngược lại, MPC dự báo suy giảm rõ từ 0.819 xuống 0.750 tỷ lệ tiết kiệm, trong khi quy tắc kinh nghiệm và LP oracle giữ nguyên. Lưu ý: các cột $\sigma$ dựng lại \texttt{pv\_hat} trên riêng tập test, nên không trùng khít bảng chính (dựng trên toàn chuỗi); chỉ nên so sánh xu hướng tương đối.
+Chi phí của các tác tử gần như không đổi khi $\sigma$ tăng từ 0 lên 0.3 (biến động dưới $0{,}5\%$; SAC khoảng $0{,}4\%$), chứng tỏ chính sách học được không nhạy với mức nhiễu log-normal đã xét. Residual PPO và PPO + BC gần như bất biến vì hành vi cơ sở (rule) dùng phụ tải và PV hiện tại, không dựa vào \texttt{pv\_hat}; đây là lợi thế độ bền nhưng cũng là giới hạn về khả năng khai thác dự báo. Ngược lại, MPC dự báo suy giảm rõ từ 0.819 xuống 0.750 tỷ lệ tiết kiệm, trong khi quy tắc kinh nghiệm và LP oracle giữ nguyên. Lưu ý: các cột $\sigma$ dựng lại \texttt{pv\_hat} trên riêng tập test, nên không trùng khít bảng chính (dựng trên toàn chuỗi); chỉ nên so sánh xu hướng tương đối.
 
 \subsection{Độ bền khi biểu giá điện thay đổi}
-Đánh giá zero-shot các tác tử trên tập kiểm tra với biểu giá hiện hành theo QĐ 2892/QĐ-BCT và khung giờ QĐ 963/QĐ-BCT (từ 01/11/2026), so với biểu giá lịch sử QĐ 4495/QĐ-BCT và QĐ 648/QĐ-BCT dùng lúc huấn luyện. Cần phân biệt với sự khác biệt giữa tập train (chủ yếu QĐ 4495) và val/test (QĐ 648): tỷ lệ giá giữa hai chế độ chỉ cao hơn đúng $8{,}36\%$ ở mọi bậc, nên $price/\max(price)$ không đổi và chỉ $r_{\text{scale}}$ thay đổi.
+Đánh giá zero-shot các tác tử trên tập kiểm tra với biểu giá hiện hành theo QĐ 2892/QĐ-BCT (hiệu lực 01/11/2026) và khung giờ QĐ 963/QĐ-BCT (hiệu lực 22/04/2026), so với biểu giá lịch sử QĐ 4495/QĐ-BCT và QĐ 648/QĐ-BCT dùng lúc huấn luyện. Cần phân biệt với sự khác biệt giữa tập train (chủ yếu QĐ 4495) và val/test (QĐ 648): tỷ lệ giá giữa hai chế độ chỉ cao hơn đúng $8{,}36\%$ ở mọi bậc, nên $price/\max(price)$ không đổi và chỉ $r_{\text{scale}}$ thay đổi.
 
-Chi phí tuyệt đối tăng khoảng $26{,}8\%$ do mặt bằng giá mới cao hơn: không pin $4.869\to6.174\times10^8$ đ, LP oracle $4.485\to5.710\times10^8$ đ. Dưới giá 2026, quy tắc đạt $5.817\times10^8$ đ (tiết kiệm $0{,}769$), MPC dự báo $5.752\times10^8$ đ ($0{,}909$), residual PPO $5.822\times10^8$ đ ($0{,}759$) và PPO + BC $5.812\times10^8$ đ ($0{,}780$); SAC $5.886\times10^8$ đ ($0{,}621$). Như vậy residual/BC vẫn là các tác tử RL tốt nhất nhưng MPC vượt lên dưới biểu giá mới; cần huấn luyện/tinh chỉnh lại nếu triển khai với giá hiện hành.
+Chi phí tuyệt đối tăng khoảng $26{,}8\%$ do mặt bằng giá mới cao hơn: không pin $4.869\to6.174\times10^8$ đ, LP oracle $4.485\to5.710\times10^8$ đ. Dưới giá 2026, quy tắc đạt $5.817\times10^8$ đ (tiết kiệm $0{,}769$), MPC dự báo $5.752\times10^8$ đ ($0{,}909$), residual PPO $5.822\times10^8$ đ ($0{,}759$) và PPO + BC $5.812\times10^8$ đ ($0{,}780$); SAC $5.890\times10^8$ đ ($0{,}612$). Như vậy residual/BC vẫn là các tác tử RL tốt nhất nhưng MPC vượt lên dưới biểu giá mới; cần huấn luyện/tinh chỉnh lại nếu triển khai với giá hiện hành.
 
 \subsection{Kiểm chứng tín hiệu dự báo và khoảng tin cậy}
-Để tránh kết luận sai từ việc ``chi phí gần như không đổi khi đổi $\sigma$'', \texttt{scripts/run\_importance.py} can thiệp trực tiếp vào observations: xáo trộn ngẫu nhiên hoặc thay bằng giá trị trung bình của \texttt{pv\_hat} và \texttt{load\_hat}, rồi đo đồng thời thay đổi hành động và chi phí. \texttt{scripts/run\_robustness.py} cũng ghi từng hạt giống, từng khối 168 giờ, kèm median và bootstrap $95\%$ cho trung bình chi phí (resample 5 seed và resample 15 tuần). Cách trình bày này phân biệt rõ ``độ nhạy thấp của policy'' với ``policy không dùng tín hiệu dự báo''. Với residual/BC, can thiệp \texttt{pv\_hat}/\texttt{load\_hat} gần như không đổi chi phí vì hành vi cơ sở rule dùng phụ tải và PV hiện tại; đây là độ bền có chủ đích, không phải bằng chứng policy khai thác tốt dự báo. Số liệu cụ thể xem \texttt{results/importance.csv} và \texttt{results/robustness\_summary.csv}.
+Để tránh kết luận sai từ việc ``chi phí gần như không đổi khi đổi $\sigma$'', \texttt{scripts/run\_importance.py} can thiệp trực tiếp vào observations: xáo trộn ngẫu nhiên hoặc thay bằng giá trị trung bình của \texttt{pv\_hat} và \texttt{load\_hat}, rồi đo đồng thời thay đổi hành động và chi phí. \texttt{scripts/run\_robustness.py} cũng ghi từng hạt giống, từng khối 168 giờ, kèm median và bootstrap $95\%$ cho trung bình chi phí (resample 5 seed và resample 15 tuần). Cách trình bày này phân biệt rõ ``độ nhạy thấp của policy'' với ``policy không dùng tín hiệu dự báo''. Với residual/BC, can thiệp \texttt{pv\_hat}/\texttt{load\_hat} gần như không đổi chi phí vì hành vi cơ sở rule dùng phụ tải và PV hiện tại; đây là độ bền có chủ đích, không phải bằng chứng policy khai thác tốt dự báo. Ngược lại, SAC phản ứng rõ khi hoán vị \texttt{pv\_hat} (chi phí tăng trung bình $12{,}3\%$), cho thấy policy có dùng tín hiệu dự báo dù chi phí ít thay đổi khi chỉ tăng $\sigma$. Số liệu cụ thể xem \texttt{results/importance.csv} và \texttt{results/robustness\_summary.csv}.
 
 % =====================================================================
 \appendix
 
 \chapter{Datasheet bộ dữ liệu}
 \label{app:datasheet}
-Nội dung đầy đủ được lưu trong tệp \texttt{DATASHEET.md} tại kho mã nguồn (nguồn Open-Meteo, CU-BEMS, biểu giá theo QĐ 4495/QĐ-BCT và Thông tư 16/2014/TT-BCT, quy trình xử lý giá trị thiếu/ngoại lai và thống kê mô tả).
+Nội dung đầy đủ được lưu trong tệp \texttt{DATASHEET.md} tại kho mã nguồn (nguồn Open-Meteo, CU-BEMS, biểu giá lịch sử theo QĐ 4495/QĐ-BCT và QĐ 648/QĐ-BCT, biểu giá 2026 theo QĐ 2892/QĐ-BCT, khung giờ theo Thông tư 16/2014/TT-BCT và QĐ 963/QĐ-BCT, quy trình xử lý giá trị thiếu/ngoại lai và thống kê mô tả).
 % [CÓ THỂ CHÈN NỘI DUNG DATASHEET.md VÀO ĐÂY]
 
 \chapter{Model Card}

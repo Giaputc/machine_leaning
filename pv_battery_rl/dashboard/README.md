@@ -2,6 +2,10 @@
 
 Dashboard tổng quan cho dự án Pin + PV + Học tăng cường.
 
+> **Phạm vi dữ liệu:** phụ tải CU-BEMS là của một tòa nhà ở Bangkok, dùng làm
+> **proxy** để kiểm tra khả năng chuyển bối cảnh (transferability) sang biểu giá
+> TOU Việt Nam. Đây không phải case study đo đạc tại Việt Nam.
+
 ## Chạy local
 
 Từ thư mục dự án `pv_battery_rl/`:
@@ -50,11 +54,20 @@ các file đã có trong repo:
 - `results/*.csv`
 - `report/figures/learning_curves.png`
 
+## Dữ liệu và biểu giá
+
+- Phụ tải: CU-BEMS (Bangkok, 2018–2019) — proxy + transferability.
+- Thời tiết: Open-Meteo (bức xạ, nhiệt độ).
+- Biểu giá lịch sử: QĐ 4495/QĐ-BCT và QĐ 648/QĐ-BCT.
+- Biểu giá 2026 (zero-shot): QĐ 2892/QĐ-BCT (bình thường 2.829, thấp điểm
+  1.577, cao điểm 4.924 đ/kWh; hiệu lực 01/11/2026) và khung giờ QĐ 963/QĐ-BCT
+  (cao điểm 17:30–22:30 T2–T7; thấp điểm 00:00–06:00; Chủ nhật không cao điểm).
+
 ## Các tab
 
 1. **Tổng quan** – KPI, bảng xếp hạng, độ phủ dữ liệu, kết luận nhanh.
 2. **Dữ liệu & biểu giá** – xem theo khoảng ngày, chất lượng dữ liệu, mô tả cột,
-   diễn biến tháng, phân bố giá, tải dữ liệu.
+   diễn biến tháng, phân bố giá, bảng biểu giá 2026, tải dữ liệu.
 3. **So sánh phương pháp** – bảng điểm, thống kê seed, boxplot, bảng 25 seed,
    phân rã chi phí.
 4. **Học & độ bền** – learning curve, nhiễu PV/phụ tải, tariff 2026, bản đồ độ bền,
