@@ -108,7 +108,7 @@ def make_seed_figure(metrics: dict[str, pd.DataFrame], baselines: pd.DataFrame) 
     mpc = baselines.loc["mpc_forecast", "adj_cost"] / 1e8
     no_bat = baselines.loc["no_battery", "adj_cost"] / 1e8
 
-    fig, ax = plt.subplots(figsize=(11.6, 5.0), dpi=200)
+    fig, ax = plt.subplots(figsize=(11.6, 5.4), dpi=200)
     fig.patch.set_facecolor("white")
     ax.set_facecolor("white")
 
@@ -197,22 +197,22 @@ def make_seed_figure(metrics: dict[str, pd.DataFrame], baselines: pd.DataFrame) 
     ax.spines["left"].set_color("#b9cbd0")
     ax.spines["bottom"].set_color("#b9cbd0")
     ax.legend(
-        ncol=5,
+        ncol=3,
         loc="upper center",
-        bbox_to_anchor=(0.5, 1.16),
+        bbox_to_anchor=(0.5, 1.24),
         frameon=False,
         fontsize=8.3,
-        handletextpad=0.3,
-        columnspacing=0.9,
+        handletextpad=0.4,
+        columnspacing=1.0,
     )
     ax.set_title(
         "Mỗi chấm là một seed; đường ngang là trung bình 5 seed",
         fontsize=11.5,
         color="#213b43",
-        pad=28,
+        pad=14,
         fontweight="bold",
     )
-    fig.tight_layout(rect=[0, 0, 1, 0.95])
+    fig.tight_layout(rect=[0, 0, 1, 0.88])
     out = FIGDIR / "seed_cost.png"
     fig.savefig(out, bbox_inches="tight", facecolor="white")
     plt.close(fig)
