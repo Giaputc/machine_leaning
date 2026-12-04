@@ -44,7 +44,6 @@
 | 8. Chẩn đoán | 1:00 | Seed đứng yên: PPO/SB3 seed 0,3 chỉ 0,19 chu kỳ. Seed bão hòa: custom PPO 3/5 seed kết thúc ở biên 30/270 kWh. Clip fraction 0,49–0,87. Phạt cuối kỳ ~0,3×10^6 đ nhỏ so với 4,8×10^8. Đây là **giả thuyết**, chưa ablation. Custom PPO có xấp xỉ GAE truncation giữa buffer → baseline tham khảo. | “Khi điều kiện thay đổi thì sao?” |
 | 9. Độ bền & giới hạn | 1:30 | Nhiễu σ 0→0.3: SAC saving 0,693→0,642; residual/BC gần phẳng vì bám rule. Hoán vị `pv_hat` làm SAC tăng ~12,3% → SAC có dùng dự báo. Giá 2026 zero-shot: chi phí tăng ~26,8%; **MPC 0,909 > BC 0,780 > rule 0,769 > residual 0,759 > SAC 0,612**. Caveat hiển thị trên slide: oracle `pv_hat` (upper bound), train 9 gap>1h (469h), custom PPO GAE truncation xấp xỉ. | “Kết luận?” |
 | 10. Kết luận / demo | 1:00 | RL thuần chưa vượt rule trong bài toán dư địa nhỏ này. Residual ổn định hơn nhưng hậu kiểm, thua 5/5 seed. Đóng góp: pipeline tái lập, PPO tự cài, cận LP, 5 seed, chẩn đoán, robustness. Nếu còn 20–30s: demo dashboard theo `DEMO_CHECKLIST.md`. | Mở Q&A. |
-| 11. Backup | Q&A | Chỉ mở khi hỏi số liệu chi tiết. Có caveat hiển thị. | — |
 
 ## 5. Phiên bản rút gọn
 
