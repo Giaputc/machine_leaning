@@ -106,6 +106,7 @@ def make_seed_figure(metrics: dict[str, pd.DataFrame], baselines: pd.DataFrame) 
     rule = baselines.loc["rule", "adj_cost"] / 1e8
     lp = baselines.loc["lp_oracle", "adj_cost"] / 1e8
     mpc = baselines.loc["mpc_forecast", "adj_cost"] / 1e8
+    no_bat = baselines.loc["no_battery", "adj_cost"] / 1e8
 
     fig, ax = plt.subplots(figsize=(11.6, 5.0), dpi=200)
     fig.patch.set_facecolor("white")
@@ -140,6 +141,17 @@ def make_seed_figure(metrics: dict[str, pd.DataFrame], baselines: pd.DataFrame) 
             zorder=6,
         )
 
+    ax.axhline(no_bat, color="#7f8c8d", ls=(0, (3, 2)), lw=1.2, alpha=0.9, zorder=2)
+    ax.text(
+        len(ALGOS) - 0.42,
+        no_bat - 0.015,
+        f"no_battery {vn(no_bat, 3)}",
+        color="#5f6f73",
+        fontsize=8.5,
+        ha="right",
+        va="top",
+        fontweight="bold",
+    )
     ax.axhline(rule, color=mpl_color(ROSE), ls="--", lw=1.4, zorder=2)
     ax.text(
         len(ALGOS) - 0.42,
@@ -162,7 +174,17 @@ def make_seed_figure(metrics: dict[str, pd.DataFrame], baselines: pd.DataFrame) 
         va="top",
         fontweight="bold",
     )
-    ax.axhline(mpc, color=mpl_color(MUTED), ls="-.", lw=1.0, alpha=0.75, zorder=2)
+    ax.axhline(mpc, color=mpl_color(MUTED), ls="-.", lw=1.1, alpha=0.85, zorder=2)
+    ax.text(
+        0.02,
+        mpc + 0.012,
+        f"MPC dự báo {vn(mpc, 3)}",
+        color=mpl_color(MUTED),
+        fontsize=8.5,
+        ha="left",
+        va="bottom",
+        fontweight="bold",
+    )
 
     ax.set_xticks(x)
     ax.set_xticklabels([a[1].replace(" ", "\n", 1) if a[1] == "PPO tự cài" else a[1] for a in ALGOS], fontsize=10)
@@ -177,7 +199,7 @@ def make_seed_figure(metrics: dict[str, pd.DataFrame], baselines: pd.DataFrame) 
     ax.legend(
         ncol=5,
         loc="upper center",
-        bbox_to_anchor=(0.5, 1.14),
+        bbox_to_anchor=(0.5, 1.22),
         frameon=False,
         fontsize=8.5,
         handletextpad=0.3,
@@ -187,7 +209,7 @@ def make_seed_figure(metrics: dict[str, pd.DataFrame], baselines: pd.DataFrame) 
         "Mỗi chấm là một seed; đường ngang là trung bình 5 seed",
         fontsize=12,
         color="#213b43",
-        pad=30,
+        pad=42,
         fontweight="bold",
     )
     fig.tight_layout()
@@ -254,7 +276,7 @@ def make_robustness_figure() -> Path:
     ax1.set_ylabel("Tỷ lệ tiết kiệm / LP", fontsize=9.5)
     ax1.set_ylim(-0.30, 0.95)
     ax1.set_xticks(sigmas)
-    ax1.legend(ncol=2, fontsize=8, frameon=False, loc="lower left")
+    ax1.legend(ncol=2, fontsize=7.8, frameon=False, loc="upper right")
     ax1.set_title(
         "Nhiễu dự báo: residual/BC gần như phẳng",
         fontsize=11,
@@ -264,6 +286,7 @@ def make_robustness_figure() -> Path:
     )
 
     t = raw[raw["scenario"] == "tariff_2026_zero_shot"]
+    rob_t = rob[rob["scenario"] == "tariff_2026_zero_shot"]
     order = [
         ("rule", "Rule", MUTED),
         ("mpc_forecast", "MPC", TEAL),
@@ -273,9 +296,15 @@ def make_robustness_figure() -> Path:
     ]
     labels, vals, colors = [], [], []
     for algo, label, color in order:
-        row = t[t["algo"] == algo].iloc[0]
+        row = rob_t[rob_t["algo"] == algo]
+        if len(row):
+            val = float(row["saving_mean"].iloc[0])
+        else:
+            # baseline deterministic in raw csv
+            raw_row = t[t["algo"] == algo]
+            val = float(raw_row["saving_ratio_vs_LP"].mean())
         labels.append(label)
-        vals.append(float(row["saving_ratio_vs_LP"]))
+        vals.append(val)
         colors.append(mpl_color(color))
 
     bars = ax2.bar(labels, vals, color=colors, width=0.62, edgecolor="white", linewidth=0.8)
@@ -301,11 +330,12 @@ def make_robustness_figure() -> Path:
         )
     ax2.tick_params(axis="x", labelsize=8.5)
     ax2.annotate(
-        "MPC 0,909",
-        xy=(1, 0.909),
-        xytext=(1.15, 0.82),
-        fontsize=8.5,
-        color=TEAL_DARK if False else "#085955",
+        f"MPC {vn(vals[1], 3)}",
+        xy=(1, vals[1]),
+        xytext=(1.35, min(0.96, vals[1] - 0.07)),
+        fontsize=8.2,
+        color="#085955",
+        ha="left",
         arrowprops=dict(arrowstyle="->", color="#085955", lw=1),
     )
 
@@ -825,8 +855,8 @@ def build_deck(seed_fig: Path, robustness_fig: Path) -> None:
         "PPO tự cài — từ Phần A",
         [
             "MLP policy Gauss + value; GAE; clipped surrogate",
-            "Chuẩn hoá value target; log-prob từ action đã clip",
-            "Kiểm thử: 10/10 test pipeline",
+            "Chuẩn hoá value target; ratio/log-prob nhất quán với action thực thi (custom PPO)",
+            "Kiểm thử: 10/10 test pipeline (OK 0–9)",
         ],
         ROSE,
         body_size=10.5,
@@ -1090,10 +1120,12 @@ def build_deck(seed_fig: Path, robustness_fig: Path) -> None:
     add_rect(s, 0, 0, 13.333, 7.5, BG, rounded=False)
     add_header(s, "07 · Độ bền và giới hạn", "Nhiễu dự báo ít ảnh hưởng; giá 2026 làm MPC vượt lên", 9, "1,5 phút")
     add_footer(s, "1,5 phút")
-    add_picture_fit(s, robustness_fig, 0.62, 1.5, 12.1, 4.35)
-    add_text(s, 0.62, 5.92, 12.1, 0.28, "Nguồn: results/robustness_summary.csv và results/robustness.csv. Giá 2026 là zero-shot, chưa huấn luyện lại. pv_hat là oracle có nhiễu, không phải dự báo nhân quả.", 8.3, False, MUTED)
-    add_text(s, 0.62, 6.28, 5.9, 0.5, "Nhiễu σ: SAC 0,693 → 0,642; residual/BC gần như phẳng.", 10.5, True, TEAL_DARK)
-    add_text(s, 6.75, 6.28, 6.0, 0.5, "Giá 2026: MPC 0,909 > BC 0,780 > rule 0,769 > residual 0,759 > SAC 0,612.", 10.5, True, ROSE)
+    add_picture_fit(s, robustness_fig, 0.62, 1.5, 12.1, 4.2)
+    add_text(s, 0.62, 5.78, 12.1, 0.22, "Nguồn: results/robustness_summary.csv và results/robustness.csv. Giá 2026 là zero-shot, chưa huấn luyện lại.", 8.2, False, MUTED)
+    add_text(s, 0.62, 6.02, 5.9, 0.32, "Nhiễu σ: SAC 0,693 → 0,642; residual/BC gần như phẳng.", 10.2, True, TEAL_DARK)
+    add_text(s, 6.75, 6.02, 6.0, 0.32, "Giá 2026: MPC 0,909 > BC 0,780 > rule 0,769 > residual 0,759 > SAC 0,612.", 10.2, True, ROSE)
+    add_rect(s, 0.62, 6.38, 12.1, 0.42, RGBColor(255, 247, 232), line=RGBColor(240, 210, 160), rounded=True)
+    add_text(s, 0.78, 6.45, 11.8, 0.28, "Caveat: pv_hat là oracle có nhiễu (upper bound) · train có 9 khoảng trống >1h (lớn nhất 469h) · custom PPO dùng xấp xỉ GAE truncation giữa buffer.", 8.2, True, RGBColor(140, 90, 20))
     add_note(
         s,
         "Với nhiễu dự báo, SAC giảm khoảng 5 điểm phần trăm saving; residual/BC gần như phẳng vì dùng rule prior. "
@@ -1237,11 +1269,14 @@ def build_deck(seed_fig: Path, robustness_fig: Path) -> None:
         AMBER,
         body_size=9.5,
     )
-    add_text(s, 8.75, 5.05, 3.9, 1.0, "Chi tiết: results/summary_tables.txt\nvà report/main.tex (Phần D).", 9, False, MUTED, line_spacing=1.3)
+    add_text(s, 8.75, 5.05, 3.9, 0.7, "Chi tiết: results/summary_tables.txt\nvà report/main.tex (Phần D).", 9, False, MUTED, line_spacing=1.3)
+    add_rect(s, 0.62, 6.25, 12.1, 0.42, RGBColor(255, 247, 232), line=RGBColor(240, 210, 160), rounded=True)
+    add_text(s, 0.78, 6.32, 11.8, 0.28, "Caveat: pv_hat oracle có nhiễu (upper bound) · train 9 gap>1h (469h) · custom PPO GAE truncation xấp xỉ · residual/BC hậu kiểm.", 8.2, True, RGBColor(140, 90, 20))
     add_note(
         s,
         "Slide dự phòng, chỉ mở nếu được hỏi số liệu chi tiết. Nhắc lại: LP oracle là cận dưới; "
-        "residual/BC là hậu kiểm; SAC 150k bước, PPO 300k bước.",
+        "residual/BC là hậu kiểm; SAC 150k bước, PPO 300k bước. Caveat: pv_hat oracle (upper bound), "
+        "train có 9 gap>1h, custom PPO xấp xỉ GAE truncation giữa buffer.",
     )
 
     prs.save(OUT)
