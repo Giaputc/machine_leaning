@@ -242,7 +242,7 @@ def make_robustness_figure() -> Path:
     fig, (ax1, ax2) = plt.subplots(
         1,
         2,
-        figsize=(12.2, 4.35),
+        figsize=(12.2, 4.8),
         dpi=200,
         gridspec_kw={"width_ratios": [1.18, 1.0]},
     )
@@ -276,13 +276,13 @@ def make_robustness_figure() -> Path:
     ax1.set_ylabel("Tỷ lệ tiết kiệm / LP", fontsize=9.5)
     ax1.set_ylim(-0.30, 0.95)
     ax1.set_xticks(sigmas)
-    ax1.legend(ncol=2, fontsize=7.8, frameon=False, loc="upper right")
+    ax1.legend(ncol=2, fontsize=7.5, frameon=False, loc="lower left", bbox_to_anchor=(0.0, 0.02))
     ax1.set_title(
         "Nhiễu dự báo: residual/BC gần như phẳng",
-        fontsize=11,
+        fontsize=10.5,
         color="#213b43",
         fontweight="bold",
-        pad=10,
+        pad=12,
     )
 
     t = raw[raw["scenario"] == "tariff_2026_zero_shot"]
@@ -312,10 +312,10 @@ def make_robustness_figure() -> Path:
     ax2.set_ylabel("Tỷ lệ tiết kiệm / LP", fontsize=9.5)
     ax2.set_title(
         "Giá 2026 zero-shot: MPC vượt lên",
-        fontsize=11,
+        fontsize=10.5,
         color="#213b43",
         fontweight="bold",
-        pad=10,
+        pad=12,
     )
     for bar, val in zip(bars, vals):
         ax2.text(
@@ -339,7 +339,7 @@ def make_robustness_figure() -> Path:
         arrowprops=dict(arrowstyle="->", color="#085955", lw=1),
     )
 
-    fig.tight_layout()
+    fig.tight_layout(rect=[0, 0, 1, 0.95])
     out = FIGDIR / "robustness.png"
     fig.savefig(out, bbox_inches="tight", facecolor="white")
     plt.close(fig)
