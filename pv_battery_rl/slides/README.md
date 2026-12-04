@@ -21,6 +21,7 @@ Bộ tài liệu chi tiết nằm trong `slides/docs/`:
 | File | Dùng khi nào |
 |---|---|
 | [`docs/HUONG_DAN_THUYET_TRINH.md`](docs/HUONG_DAN_THUYET_TRINH.md) | **Bản tổng hợp mới nhất**: 3 câu chốt, bảng số liệu, script 10/5/2 phút, Q&A nhanh, checklist |
+| [`docs/GIOI_THIEU_DASHBOARD.md`](docs/GIOI_THIEU_DASHBOARD.md) | Giới thiệu chi tiết 8 tab dashboard: nội dung, số liệu, caveat, gợi ý khi demo |
 | [`docs/TALK_TRACK.md`](docs/TALK_TRACK.md) | Script từng slide chi tiết, thời lượng, câu chuyển ý, phương án cắt còn 5/2 phút |
 | [`docs/FAQ.md`](docs/FAQ.md) | Câu hỏi thường gặp khi bảo vệ: proxy Bangkok, LP, PPO lưỡng cực, residual, oracle `pv_hat`, GAE, giá 2026 |
 | [`docs/DEMO_CHECKLIST.md`](docs/DEMO_CHECKLIST.md) | Checklist trước giờ, kịch bản demo 20–30 giây, fallback khi Streamlit lỗi/login |
