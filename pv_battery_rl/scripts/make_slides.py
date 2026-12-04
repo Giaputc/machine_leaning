@@ -614,7 +614,7 @@ def build_deck(seed_fig: Path, robustness_fig: Path) -> None:
         RGBColor(190, 218, 216),
         line_spacing=1.3,
     )
-    chips = [("5 seed", 0.9), ("CU-BEMS proxy", 2.45), ("10 phút", 4.35), ("03/12/2026", 5.55)]
+    chips = [("5 seed", 0.9), ("CU-BEMS proxy", 2.45), ("10 phút", 4.35), ("04/12/2026", 5.55)]
     for text, x in chips:
         add_rect(s, x, 5.25, 1.45, 0.38, RGBColor(16, 65, 70), line=RGBColor(45, 120, 118), rounded=True)
         add_text(s, x, 5.32, 1.45, 0.24, text, 9, True, RGBColor(153, 246, 228), align=PP_ALIGN.CENTER)
@@ -1048,7 +1048,7 @@ def build_deck(seed_fig: Path, robustness_fig: Path) -> None:
         "Bão hòa / cắt biên",
         [
             "Nhiều seed kẹt SoC **30 / 270**",
-            "clip_fraction **0,77–0,87**",
+            "clip_fraction **0,49–0,87**",
             "Action lớn, ít điều chỉnh mịn",
             "PPO tự cài seed 2 tệ nhất: 5,322",
         ],
@@ -1078,7 +1078,7 @@ def build_deck(seed_fig: Path, robustness_fig: Path) -> None:
     add_text(s, 0.62, 5.9, 12.1, 0.7, "Hệ quả: không nên kết luận “PPO kém” nói chung — chỉ kết luận trong cấu hình này, ngân sách này, 5 seed này.", 11, True, INK)
     add_note(
         s,
-        "Chẩn đoán có ba quan sát: seed đứng yên với cycles gần 0; bão hòa/cắt biên với clip fraction cao; "
+        "Chẩn đoán có ba quan sát: seed đứng yên với cycles gần 0; bão hòa/cắt biên với clip fraction 0,49–0,87; "
         "phạt cuối kỳ dương ở seed tệ. Nhưng đây mới là quan sát, nguyên nhân còn là giả thuyết. "
         "Cần ablation trước khi kết luận PPO kém nói chung.",
     )
@@ -1098,7 +1098,7 @@ def build_deck(seed_fig: Path, robustness_fig: Path) -> None:
         s,
         "Với nhiễu dự báo, SAC giảm khoảng 5 điểm phần trăm saving; residual/BC gần như phẳng vì dùng rule prior. "
         "Với giá 2026 zero-shot, MPC vượt lên rõ rệt: 0,909 so với residual 0,759 và BC 0,780. "
-        "Giới hạn: proxy Bangkok, một tòa nhà, chưa có dữ liệu Việt Nam, chưa hiệu chuẩn biến tần.",
+        "Giới hạn: proxy Bangkok, một tòa nhà, chưa có dữ liệu Việt Nam, chưa hiệu chuẩn biến tần; pv_hat là oracle có nhiễu nên kết quả là upper bound; train có 9 khoảng trống >1h (lớn nhất 469h); custom PPO dùng xấp xỉ GAE truncation giữa buffer; 5 seed, chưa thử nghiệm phần cứng.",
     )
 
     # ------------------------------------------------------------------
